@@ -1,36 +1,181 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Code Reviewer Agent
 
-## Getting Started
+Multi-agent code-review system. Sign in with GitHub → pick a repo → five specialist AI agents (clean code, performance, security, testing, architecture) review every file in parallel and produce structured, actionable issues with file paths, line numbers, root cause, fix steps, and drop-in suggested code.
 
-First, run the development server:
+Plus:
+
+- **History & trends** — re-analyze any repo, see scores over time, get a regression list for new issues vs the last run.
+- **Developer behavior** — mines commit history for patterns (fix ratio, night-owl commits, message hygiene, burst commits) and turns metrics into coaching insights.
+
+## Stack
+
+- **Next.js 16** (App Router) + React 19 + TypeScript
+- **Tailwind v4**
+- **OpenAI** (`gpt-4o-mini` for agents, `gpt-4o` for behavior interpretation) with structured outputs (strict JSON schema), prompt caching, `store: false` for privacy
+- **MongoDB Atlas** + Mongoose
+- **Auth.js v5** (NextAuth beta) — GitHub OAuth, JWT session
+- **Recharts** for trend charts
+- **p-limit** + **p-retry** for OpenAI concurrency / retry
+
+## Architecture
+
+```
+Repo URL or picker
+   │
+   ▼
+GitHub API (lib/github.ts)      ← uses user's OAuth access token
+   │ list files (≤30), fetch content
+   ▼
+Chunker (lib/chunker.ts)         ← splits large files on function boundaries,
+   │                                preserves real line numbers
+   ▼
+Orchestrator (lib/orchestrator.ts)
+   │  for each (chunk × agent)  ── Promise.all
+   ▼
+5 Specialist Agents (agents/*)   ← each: own system prompt, strict JSON schema,
+   │                                 returns score + Issue[] in its domain only
+   ▼
+Score aggregation (lib/scoring.ts) ← weighted overall
+Issue dedup
+   ▼
+MongoDB persist → response → UI
+```
+
+Behavior pipeline is separate:
+
+```
+GitHub commits API → deterministic metrics (lib/behaviorAnalyzer.ts) → gpt-4o (agents/behavior.ts) → insights
+```
+
+The "hybrid pattern" — compute every number in TS, only ask the AI to interpret — keeps LLM hallucination out of the metrics.
+
+## Setup
+
+### 1. Clone + install
+
+```bash
+git clone <repo>
+cd projectz
+npm install
+```
+
+### 2. Environment
+
+Create `.env.local`:
+
+```
+# OpenAI
+OPENAI_API_KEY=sk-...
+OPENAI_CONCURRENCY=8           # optional, defaults to 8
+
+# MongoDB (Atlas free tier works)
+MONGO_URI=mongodb+srv://user:pass@cluster.mongodb.net/projectz?retryWrites=true
+
+# GitHub fallback PAT (used when no user is signed in; raises anonymous rate limit)
+GITHUB_PAT=ghp_...
+
+# Auth.js
+AUTH_SECRET=                   # node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+AUTH_GITHUB_ID=...             # OAuth app client id
+AUTH_GITHUB_SECRET=...         # OAuth app client secret
+
+# Optional
+ANALYZE_FILE_LIMIT=30          # max files per analysis
+BEHAVIOR_MAX_COMMITS=200       # commit history depth
+```
+
+### 3. GitHub OAuth app
+
+Register at https://github.com/settings/developers:
+
+- Homepage URL: `http://localhost:3000`
+- Authorization callback URL: `http://localhost:3000/api/auth/callback/github`
+- Scopes used: `read:user user:email public_repo`
+
+Copy client ID + secret into `.env.local`.
+
+### 4. MongoDB Atlas
+
+- Free tier cluster.
+- Network Access → add `0.0.0.0/0` for dev (restrict for prod).
+- Get connection string from "Connect" → "Drivers". Replace password placeholder.
+
+### 5. Run
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Cost
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Per analysis (gpt-4o-mini, 30 files, ~2 chunks/file, 5 agents):
 
-## Learn More
+| Item              | Tokens        | Cost      |
+|-------------------|---------------|-----------|
+| Input (prompts + code) | ~600K     | ~$0.09    |
+| Output (JSON)     | ~120K         | ~$0.07    |
+| **Per run**       |               | **~$0.16**|
 
-To learn more about Next.js, take a look at the following resources:
+Behavior page: ~$0.01 per call (gpt-4o, small payload).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Set a **monthly cap in OpenAI dashboard** while iterating. Repeat analyses of the same repo get cheaper via prompt caching (50% off cached input tokens).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Privacy
 
-## Deploy on Vercel
+- `store: false` on every OpenAI call → prompts/responses not retained in OpenAI dashboard logs.
+- User's GitHub access token lives only in the JWE-encrypted session cookie. Not persisted to DB.
+- Each user only sees their own repos/analyses (enforced by route auth + Mongo query filter + composite unique index).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Caveats: `store: false` doesn't prevent OpenAI's transient abuse-monitoring buffer (~30 day automated holds). True ZDR requires enterprise contract.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Deploy (Vercel)
+
+1. Push to GitHub.
+2. Import to https://vercel.com/new.
+3. Set the same env vars in Project Settings → Environment Variables.
+4. Update GitHub OAuth app callback URL to `https://<your-domain>/api/auth/callback/github`.
+5. Deploy.
+
+MongoDB Atlas already cloud — no change.
+
+## Project structure
+
+```
+agents/                      # 5 review agents + behavior agent
+lib/
+  openai.ts                  # client + retry + concurrency gate + usage tracking
+  github.ts                  # REST wrapper with per-call user token
+  mongo.ts                   # cached connection
+  chunker.ts                 # function-boundary file splitting
+  lineNumbers.ts             # line-prefix utility (line citation grounding)
+  orchestrator.ts            # fan agents × chunks → aggregate
+  scoring.ts                 # weighted overall score
+  diff.ts                    # score + issue diffs for trends
+  behaviorAnalyzer.ts        # deterministic commit-pattern metrics
+  prompts/                   # one system prompt per agent
+  schemas/                   # OpenAI strict JSON schemas
+models/                      # Mongoose: User, Repo, Analysis
+app/
+  api/
+    analyze/                 # POST: run full repo analysis
+    auth/[...nextauth]/      # NextAuth handlers
+    my-repos/                # GET: list user's GitHub repos
+    repos/                   # GET: list user's analyzed repos
+    repos/[id]/              # GET: repo + analyses summary
+    repos/[id]/trends/       # GET: timeseries + last-two diff
+    repos/[id]/behavior/     # GET: commit metrics + AI insights
+    analyses/[id]/           # GET: full single analysis
+  repos/                     # repo list, detail, trends, behavior pages
+  analyses/[id]/             # analysis detail
+  page.tsx                   # home (URL input + picker)
+components/
+  ScoreCard, IssueCard, CodeDiff, TrendChart, RepoPicker, CostPill,
+  SessionProvider, Skeleton
+auth.ts                      # Auth.js v5 config (GitHub provider, JWT, User upsert)
+```
+
+## License
+
+MIT.
