@@ -94,6 +94,16 @@ const AnalysisSchema = new Schema(
       index: true,
     },
     branch: { type: String, required: true },
+    analysisType: {
+      type: String,
+      enum: ["full", "diff"],
+      default: "full",
+      index: true,
+    },
+    baseSha: { type: String, default: null },
+    headSha: { type: String, default: null },
+    baseLabel: { type: String, default: null }, // ref the user typed (e.g., "main")
+    headLabel: { type: String, default: null },
     filesAnalyzed: { type: [FileRefSchema], required: true },
     filesSkipped: { type: [SkippedSchema], required: true },
     scores: { type: ScoresSchema, required: true },

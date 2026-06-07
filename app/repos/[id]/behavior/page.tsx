@@ -2,6 +2,11 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import { BackButton } from "@/components/BackButton";
+import { RefreshCw } from "lucide-react";
+import {
+  OwnershipTable,
+  type DirOwnershipView,
+} from "@/components/OwnershipTable";
 import type { BehaviorMetrics } from "@/lib/behaviorAnalyzer";
 import type {
   BehaviorAnalysis,
@@ -41,6 +46,7 @@ interface RepoBehaviorReport {
   qualifyingContributors: number;
   aggregate: { metrics: BehaviorMetrics; analysis: BehaviorAnalysis };
   contributors: ContributorReport[];
+  ownership: DirOwnershipView[];
 }
 
 interface BehaviorResponse {
@@ -76,8 +82,10 @@ export default function BehaviorPage({
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>(AGGREGATE_TAB);
 
-  useEffect(() => {
-    fetch(`/api/repos/${id}/behavior`)
+  const load = (force = false) => {
+    setLoading(true);
+    setError("");
+    fetch(`/api/repos/${id}/behavior${force ? "?force=1" : ""}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.error) setError(d.error);
@@ -85,6 +93,11 @@ export default function BehaviorPage({
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Network error"))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const view = useMemo(() => {
@@ -121,9 +134,21 @@ export default function BehaviorPage({
           href={data ? `/repos/${data.repo.id}` : "/repos"}
           label={data ? `${data.repo.owner}/${data.repo.repoName}` : "Back"}
         />
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">
-          Developer behavior
-        </h1>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">
+            Developer behavior
+          </h1>
+          <button
+            type="button"
+            onClick={() => load(true)}
+            disabled={loading}
+            title="Bypass cache and re-fetch commits + re-run AI"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:border-border-hover hover:text-fg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
         <p className="text-sm text-fg-muted">
           Patterns mined from commit history, per contributor. Numbers
           deterministic; interpretation by AI.
@@ -186,6 +211,12 @@ export default function BehaviorPage({
               No contributor has ≥5 commits in this repo. Showing aggregate only.
             </p>
           )}
+
+          {activeTab === AGGREGATE_TAB &&
+            data.report.ownership &&
+            data.report.ownership.length > 0 && (
+              <OwnershipTable ownership={data.report.ownership} />
+            )}
 
           {view && (
             <>
@@ -425,7 +456,7 @@ function HourChart({ data }: { data: number[] }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-3">
       <div className="text-[10px] font-medium uppercase tracking-wider text-fg-subtle mb-2">
-        Commits by hour (UTC)
+        Commits by hour (IST)
       </div>
       <div className="flex items-end gap-0.5 h-20">
         {data.map((v, i) => {
@@ -464,13 +495,12 @@ function DowChart({ data }: { data: number[] }) {
           const h = (v / max) * 100;
           const weekend = i === 0 || i === 6;
           return (
-            <div key={i} className="flex-1 flex flex-col items-center gap-1">
-              <div
-                title={`${DOW_NAMES[i]} — ${v}`}
-                className={`w-full rounded-sm ${weekend ? "bg-severity-med/70" : "bg-accent/60"}`}
-                style={{ height: `${h}%`, minHeight: v > 0 ? "2px" : "0" }}
-              />
-            </div>
+            <div
+              key={i}
+              title={`${DOW_NAMES[i]} — ${v}`}
+              className={`flex-1 rounded-sm ${weekend ? "bg-severity-med/70" : "bg-accent/60"}`}
+              style={{ height: `${h}%`, minHeight: v > 0 ? "2px" : "0" }}
+            />
           );
         })}
       </div>

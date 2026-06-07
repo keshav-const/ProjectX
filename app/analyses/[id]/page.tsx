@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useMemo, useState } from "react";
+import { GitCompareArrows } from "lucide-react";
 import { ScoreCard } from "@/components/ScoreCard";
 import { IssueCard } from "@/components/IssueCard";
 import { CostPill } from "@/components/CostPill";
@@ -11,6 +12,11 @@ interface AnalysisDetail {
   id: string;
   createdAt: string;
   branch: string;
+  analysisType: "full" | "diff";
+  baseSha: string | null;
+  headSha: string | null;
+  baseLabel: string | null;
+  headLabel: string | null;
   filesAnalyzed: { path: string; size: number }[];
   filesSkipped: { path: string; reason: string }[];
   scores: {
@@ -102,13 +108,26 @@ export default function AnalysisDetailPage({
             label={`${data.repo.owner}/${data.repo.repoName}`}
           />
         )}
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg flex items-center gap-2 flex-wrap">
           Analysis
+          {data?.analysisType === "diff" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 text-accent px-2 py-0.5 text-xs font-medium">
+              <GitCompareArrows className="h-3 w-3" />
+              diff
+            </span>
+          )}
         </h1>
+        {data && data.analysisType === "diff" && (
+          <span className="text-xs text-fg-muted font-mono">
+            {data.baseLabel} ({data.baseSha?.slice(0, 7)}) → {data.headLabel} (
+            {data.headSha?.slice(0, 7)})
+          </span>
+        )}
         {data && (
           <span className="text-xs text-fg-subtle">
-            {new Date(data.createdAt).toLocaleString()} · branch {data.branch} ·{" "}
-            {data.filesAnalyzed.length} file
+            {new Date(data.createdAt).toLocaleString()} ·{" "}
+            {data.analysisType === "diff" ? "head ref " : "branch "}
+            {data.branch} · {data.filesAnalyzed.length} file
             {data.filesAnalyzed.length === 1 ? "" : "s"}
           </span>
         )}

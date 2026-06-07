@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
-import { Code2, History, LogOut } from "lucide-react";
+import { Code2, History, LogOut, DollarSign } from "lucide-react";
 import { SignInChoice } from "./SignInChoice";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -23,13 +23,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <nav className="flex items-center gap-1">
             {authed && (
-              <Link
-                href="/repos"
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface hover:text-fg transition-colors"
-              >
-                <History className="h-3.5 w-3.5" />
-                Analyses
-              </Link>
+              <>
+                <Link
+                  href="/repos"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface hover:text-fg transition-colors"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  Analyses
+                </Link>
+                <Link
+                  href="/costs"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface hover:text-fg transition-colors"
+                >
+                  <DollarSign className="h-3.5 w-3.5" />
+                  Costs
+                </Link>
+              </>
             )}
 
             {authed ? (

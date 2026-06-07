@@ -105,10 +105,13 @@ export function computeBehaviorMetrics(commits: CommitMeta[]): BehaviorMetrics {
     if (LOW_EFFORT_RE.test(firstLine)) lowEffort++;
 
     const d = new Date(c.authorDate);
-    const h = d.getUTCHours();
+    // Shift UTC → IST (UTC+5:30). User-facing chart axes label IST.
+    const istMs = d.getTime() + 5.5 * 3600 * 1000;
+    const ist = new Date(istMs);
+    const h = ist.getUTCHours();
     byHour[h]++;
     if (h >= 22 || h < 5) nightOwl++;
-    const dow = d.getUTCDay();
+    const dow = ist.getUTCDay();
     byDayOfWeek[dow]++;
     if (dow === 0 || dow === 6) weekend++;
     dates.push(d.getTime());

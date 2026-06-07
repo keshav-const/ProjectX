@@ -24,6 +24,7 @@ import {
   computeCodeWritingMetrics,
   type CodeWritingMetrics,
 } from "@/lib/codeBehavior";
+import { computeOwnership, type DirOwnership } from "@/lib/ownership";
 import { analyzeBehavior } from "@/agents/behavior";
 import type { BehaviorAnalysis } from "@/lib/schemas/behavior";
 
@@ -54,12 +55,14 @@ interface RepoBehaviorReport {
   qualifyingContributors: number; // those with >= MIN_COMMITS_PER_CONTRIBUTOR
   aggregate: { metrics: BehaviorMetrics; analysis: BehaviorAnalysis };
   contributors: ContributorReport[];
+  ownership: DirOwnership[];
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ) {
+  const force = new URL(req.url).searchParams.get("force") === "1";
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
@@ -117,6 +120,7 @@ export async function GET(
     // Cache hit: same head sha AND not stale.
     const cache = repoDoc.behaviorCache;
     if (
+      !force &&
       cache &&
       cache.latestSha === latestSha &&
       Date.now() - new Date(cache.generatedAt).getTime() < CACHE_TTL_MS
@@ -135,53 +139,79 @@ export async function GET(
     const selected = selectContributors(buckets, MIN_COMMITS_PER_CONTRIBUTOR);
 
     const aggregatePromise = analyzeBehavior(aggregateMetrics);
-    const contributorPromises = selected.map((b, i) => {
-      const metrics = computeBehaviorMetrics(b.commits);
-      const share = b.commits.length / commits.length;
-      const label = b.authorLogin ?? b.authorName ?? "unknown";
-      // Sample up to DIFF_SAMPLE_SIZE most recent commits, fetch diffs, derive
-      // code-writing metrics. Errors swallowed per commit so one bad fetch
-      // doesn't lose the whole contributor.
-      const sample = b.commits.slice(0, DIFF_SAMPLE_SIZE);
-      const diffPromise = Promise.all(
-        sample.map((c) =>
-          fetchCommitDetail(ref, c.sha, ghAuth).catch(() => null),
-        ),
-      ).then((details): CodeWritingMetrics | null => {
-        const ok = details.filter((d): d is CommitDetail => d !== null);
-        if (ok.length === 0) return null;
-        return computeCodeWritingMetrics(ok);
-      });
-
-      return diffPromise.then((codeMetrics) =>
-        analyzeBehavior(
-          metrics,
-          {
-            authorLabel: label,
-            commitShareInRepo: share,
-            contributorRank: i + 1,
-            totalContributors: selected.length,
-          },
-          codeMetrics ?? undefined,
+    type ContribResult = {
+      report: ContributorReport;
+      details: CommitDetail[];
+      authorLabel: string;
+      avatarUrl: string | null;
+    };
+    const contributorPromises: Promise<ContribResult>[] = selected.map(
+      (b, i) => {
+        const metrics = computeBehaviorMetrics(b.commits);
+        const share = b.commits.length / commits.length;
+        const label = b.authorLogin ?? b.authorName ?? "unknown";
+        const sample = b.commits.slice(0, DIFF_SAMPLE_SIZE);
+        const diffPromise = Promise.all(
+          sample.map((c) =>
+            fetchCommitDetail(ref, c.sha, ghAuth).catch(() => null),
+          ),
         ).then(
-          (analysis): ContributorReport => ({
-            authorKey: b.authorKey,
-            authorLogin: b.authorLogin,
-            authorName: b.authorName,
-            avatarUrl: b.avatarUrl,
-            commitCount: b.commits.length,
-            metrics,
-            codeMetrics,
-            analysis,
-          }),
-        ),
-      );
-    });
+          (
+            details,
+          ): { details: CommitDetail[]; codeMetrics: CodeWritingMetrics | null } => {
+            const ok = details.filter((d): d is CommitDetail => d !== null);
+            return {
+              details: ok,
+              codeMetrics: ok.length === 0 ? null : computeCodeWritingMetrics(ok),
+            };
+          },
+        );
 
-    const [aggregateAnalysis, contributorReports] = await Promise.all([
+        return diffPromise.then(({ details, codeMetrics }) =>
+          analyzeBehavior(
+            metrics,
+            {
+              authorLabel: label,
+              commitShareInRepo: share,
+              contributorRank: i + 1,
+              totalContributors: selected.length,
+            },
+            codeMetrics ?? undefined,
+          ).then((analysis): ContribResult => ({
+            report: {
+              authorKey: b.authorKey,
+              authorLogin: b.authorLogin,
+              authorName: b.authorName,
+              avatarUrl: b.avatarUrl,
+              commitCount: b.commits.length,
+              metrics,
+              codeMetrics,
+              analysis,
+            },
+            details,
+            authorLabel: label,
+            avatarUrl: b.avatarUrl,
+          })),
+        );
+      },
+    );
+
+    const [aggregateAnalysis, contribResults] = await Promise.all([
       aggregatePromise,
       Promise.all(contributorPromises),
     ]);
+
+    // Build ownership across all fetched details, attributing each commit to
+    // the contributor's authorLabel (login || name || "unknown").
+    const ownership = computeOwnership(
+      contribResults.flatMap((r) =>
+        r.details.map((d) => ({
+          detail: d,
+          author: r.authorLabel,
+          avatarUrl: r.avatarUrl,
+        })),
+      ),
+    );
 
     const report: RepoBehaviorReport = {
       totalCommits: commits.length,
@@ -191,7 +221,8 @@ export async function GET(
         metrics: aggregateMetrics,
         analysis: aggregateAnalysis,
       },
-      contributors: contributorReports,
+      contributors: contribResults.map((r) => r.report),
+      ownership,
     };
 
     // Persist cache (fire-and-forget after the response would be better, but

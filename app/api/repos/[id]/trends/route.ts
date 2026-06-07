@@ -29,7 +29,12 @@ export async function GET(
     }
 
     // Fetch oldest → newest for chart; full docs so we can diff the last two.
-    const analyses = await Analysis.find({ repoId: repo._id })
+    // Trends are full-repo timeseries. Diff-only analyses are excluded so they
+    // don't pollute the chart with non-comparable scores.
+    const analyses = await Analysis.find({
+      repoId: repo._id,
+      $or: [{ analysisType: "full" }, { analysisType: { $exists: false } }],
+    })
       .sort({ createdAt: 1 })
       .lean();
 

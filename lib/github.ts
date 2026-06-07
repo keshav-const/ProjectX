@@ -345,6 +345,76 @@ export async function fetchCommits(
   return out.slice(0, maxCommits);
 }
 
+// Compare two refs (base...head). Used by diff-only analysis. Returns the file
+// list and per-file patch + sha. Each `files[].sha` points to the blob at HEAD;
+// downstream code fetches its content via getFileContent(headSha) when needed.
+export interface CompareResult {
+  baseCommit: { sha: string; message: string };
+  headCommit: { sha: string; message: string };
+  status: string; // ahead, behind, diverged, identical
+  aheadBy: number;
+  behindBy: number;
+  files: {
+    filename: string;
+    sha: string; // blob sha at head
+    status: string; // added, modified, removed, renamed
+    additions: number;
+    deletions: number;
+    patch?: string;
+  }[];
+}
+
+interface GitHubCompareResponse {
+  status: string;
+  ahead_by: number;
+  behind_by: number;
+  base_commit: { sha: string; commit: { message: string } };
+  merge_base_commit: { sha: string };
+  commits: Array<{ sha: string; commit: { message: string } }>;
+  files?: Array<{
+    sha: string;
+    filename: string;
+    status: string;
+    additions: number;
+    deletions: number;
+    patch?: string;
+  }>;
+}
+
+export async function fetchCompare(
+  ref: RepoRef,
+  base: string,
+  head: string,
+  auth: GitHubAuth = {},
+): Promise<CompareResult> {
+  const data = await gh<GitHubCompareResponse>(
+    `/repos/${ref.owner}/${ref.repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+    auth,
+  );
+  const headCommitObj = data.commits[data.commits.length - 1];
+  return {
+    baseCommit: {
+      sha: data.base_commit.sha,
+      message: data.base_commit.commit.message,
+    },
+    headCommit: {
+      sha: headCommitObj?.sha ?? data.base_commit.sha,
+      message: headCommitObj?.commit.message ?? "",
+    },
+    status: data.status,
+    aheadBy: data.ahead_by,
+    behindBy: data.behind_by,
+    files: (data.files ?? []).map((f) => ({
+      filename: f.filename,
+      sha: f.sha,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+      patch: f.patch,
+    })),
+  };
+}
+
 // Fetch single commit detail with files[].patch — used for code-writing behavior.
 export interface CommitDetail {
   sha: string;
