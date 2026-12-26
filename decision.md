@@ -245,3 +245,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Workflow runs are environment-specific, and initial failures are useful evidence. Even passing these probes does not certify multi-tenant isolation. If GitHub rejects workflow modification, keep a copy as an activation template and require the owner to install it through their authorized workflow-editing path.
 
 **Validation:** YAML structure and scripts checked locally. Job logs and final conclusion must be inspected, not inferred from the commit.
+
+## ADR-019 — Narrow offline npm lock materializer rather than npm install
+
+**Status:** Implemented and unit-tested materializer; guest integration is a separate slice.
+
+**Context:** Third-party backend dependencies are useful for realistic Node tests, but running npm install or repository lifecycle hooks on either the controller or guest introduces build execution, network access, and mutable resolution. A registry URL is not a trust grant.
+
+**Decision:** Accept only a bounded flat, mandatory root npm package-lock v3 graph. Root dependency declarations must match the lock root and all reachable entries must be exact-version registry packages. An operator-preloaded cache supplies `<SHA-512-hex>.tgz` files; verify compressed bytes against the lock's SHA-512 integrity, bound decompression, reject links, traversal, duplicates, colliding paths, vendored node_modules, unsupported graph entries, lifecycle scripts, bin links and native addons. Validate package manifests against locked identities and dependency declarations. Generate a deterministic regular-file node_modules tar with normalized metadata; cap 32 packages, 2,000 files, 8 MiB staged tar and 4 MiB per compressed tarball. Record bundle digest, lock digest and per-package SHA-512.
+
+**Alternatives:** npm ci --offline still interprets npm resolution/configuration and may run scripts unless carefully disabled; pnpm stores links and complex layouts; bundling arbitrary prebuilt node_modules sacrifices a clear lock-to-byte check; broad package resolution is a separate product. This design intentionally refuses complex graphs, peer/dev/optional dependencies and workspaces rather than approximating npm.
+
+**Consequences:** A small pure-JS dependency closure is supported, not arbitrary npm projects. SHA-512 integrity proves agreement with the commit's lock, not that a package is safe or registry-authorized; cache provenance is an operator responsibility. No download, shell, workspace package or script execution. Hard bounds may reject legitimate large packages.
+
+**Validation:** Five focused unit tests passed for deterministic materialization, missing/altered cache, malicious archive/lifecycle/native/registry cases, dependency-free source and vendored node_modules rejection. The next slice transports this exact tar and proves a synthetic dependency import.
