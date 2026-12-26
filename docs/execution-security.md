@@ -60,3 +60,9 @@ The included suite checks real two-commit differential evidence, a random synthe
 **Additional mandatory gates, not yet implemented/verified as live probes:** independently measure CPU, memory/swap, process count, writable storage and controlled external egress on a dedicated test worker; investigate actual runtime configuration and all exits including cancellation, daemon restart and controller crash, with a separate reconciliation mechanism; verify image provenance and review sandbox escape surface. Do not run destructive stress tests on an application host. An isolated Node image and offline dependency resolver require their own ADR and acceptance checks. No claim of multi-tenant security, forensic evidence authenticity or production readiness.
 
 If a job aborts with quarantine error, stop scheduling. Inspect the dedicated daemon's labeled inventory and reconcile only known ProjectX disposable jobs under operator control. Never delete unrelated containers. A live-probe pass does not automatically change `experimental_unverified`. Approval requires a documented review of *all* gates.
+
+### Dedicated dual-runtime validation image
+
+`infra/runsc/Dockerfile` copies only the Node binary from the operator-resolved Node base into the compatible Python Bookworm base. Both base image references should be immutable registry digests. The build verifies both executables; the run profile must receive the resulting *local image ID*. No repository source, credentials or npm installs enter the image. `infra/runsc/provision-ci.sh` is explicitly limited to a GitHub-hosted disposable ProjectX feature-branch job, logs both upstream digests and the resulting image ID, and installs the signed gVisor distribution on that VM only. It refuses to modify other environments.
+
+A real isolated Node differential probe joins the Python live tests. Do not report passed containment until the dedicated worker actually runs them.

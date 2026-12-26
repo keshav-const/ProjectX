@@ -54,6 +54,23 @@ class LiveSandboxTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "reproduced", result["observations"])
         self.assertEqual(result["sandbox"]["validation"], "experimental_unverified")
 
+    def test_live_isolated_node_differential(self):
+        def commit_node(code):
+            (self.repo / "billing.mts").write_text(code)
+            self.git("add", "billing.mts")
+            self.git("commit", "-qm", "synthetic Node fixture")
+            return self.git("rev-parse", "HEAD")
+
+        good = commit_node("export const total = (items: number[]) => [...new Set(items)].reduce((a,b)=>a+b,0);")
+        bad = commit_node("export const total = (items: number[]) => items.reduce((a,b)=>a+b,0);")
+        witness = self.root / "witness.mts"
+        witness.write_text("import assert from 'node:assert/strict'; import {total} from './checkout/billing.mts'; export function test_case(){ assert.equal(total([5,5]),5); }")
+        result = investigate(self.repo, good, bad, witness, "test_case", trust_local_code=True,
+                             runtime_name="node-typescript", sandbox_image_id=IMAGE_ID)
+        self.assertEqual(result["verdict"], "reproduced", result["observations"])
+        self.assertEqual(result["sandbox"]["profile"], "docker-runsc-offline-node-v1")
+        self.assertTrue(result["runtime"]["version"].startswith("v"))
+
     def test_live_host_sentinels_and_guest_profile(self):
         sentinel = self.root / "host-only-sentinel.txt"
         sentinel.write_text("synthetic sentinel; no sensitive data")

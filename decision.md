@@ -217,3 +217,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** The trusted runtime image must contain Python 3.12+ and, for the Node profile, Node 24.12+; no arbitrary Node flags, native addons, transpilation, or implicit downloads. Images and observations remain experimental. Guest bootstrap tests executed only original synthetic fixtures in temporary host directories; they prove the transport/parser semantics, not containment.
 
 **Validation:** 31 focused Python tests passed (including actual synthetic Python and Node bootstrap behavior), 15 Node report/scoring tests passed and TypeScript typecheck passed. Verify the real Node profile on a dedicated runsc worker before using untrusted code.
+
+## ADR-017 — Ephemeral live-worker provisioning with observed image provenance
+
+**Status:** Provisioning recipe and live Node differential probe implemented; execution pending an authorized dedicated runner.
+
+**Context:** The current workspace has no Docker/runsc or adequate namespaces, and attempting privileged installation here is inappropriate. A faithful test needs a separate Linux VM, both runtime interpreters, and a traceable image.
+
+**Decision:** Use a controlled multi-stage image from operator-resolved Python 3.12 Bookworm and Node 24 Bookworm Slim registry digests. Copy the Node binary into the Python base; do not copy product source or install project dependencies. Provision from signed official gVisor APT packages on a disposable GitHub-hosted VM, record runsc version, source registry digests and final immutable Docker image ID, build with network disabled for Dockerfile commands. The provisioning script fails immediately outside the authorized CI repository/branch/host type. Trusted base tags are resolved during provisioning only; the runtime never uses tags or pulls images. Add actual isolated Node differential to the opt-in probe suite.
+
+**Alternatives:** Installing Docker or gVisor on this restricted workspace would cross the environment boundary; a user-provided long-lived worker is possible but requires separate access/operations; a managed provider adds credentials/cost. Separate language images avoid extra software for Python but duplicate bootstrap provisioning. One candidate dual-runtime image simplifies initial tests; a smaller approved production image per runtime may follow.
+
+**Consequences:** The image is experimental and not a signed/pinned production release. Base digests recorded by each validation run permit repeatability; moving provisioning tags may resolve differently on later runs. No secrets, private repo content or arbitrary user code in CI. No cloud account or paid runner provisioned.
+
+**Validation:** Shell syntax checked, provisioning correctly refused to run in this workspace, and live test discovery reports skips when the image is absent. The real run must be observed separately. See [gVisor installation](https://gvisor.dev/docs/user_guide/install/) and [Docker multi-stage builds](https://docs.docker.com/build/building/multi-stage/).
