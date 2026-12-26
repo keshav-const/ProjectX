@@ -259,3 +259,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** A small pure-JS dependency closure is supported, not arbitrary npm projects. SHA-512 integrity proves agreement with the commit's lock, not that a package is safe or registry-authorized; cache provenance is an operator responsibility. No download, shell, workspace package or script execution. Hard bounds may reject legitimate large packages.
 
 **Validation:** Five focused unit tests passed for deterministic materialization, missing/altered cache, malicious archive/lifecycle/native/registry cases, dependency-free source and vendored node_modules rejection. The next slice transports this exact tar and proves a synthetic dependency import.
+
+## ADR-020 — Transport and evidence for offline dependency closures
+
+**Status:** Implemented for trusted isolated Node candidate; real runsc dependency probe added.
+
+**Context:** A materializer alone does not make packages available to the isolated runtime. We must associate the exact dependency closure with each pinned commit and reuse it across repetitions, without staging arbitrary directories or enabling registry access.
+
+**Decision:** Resolve both closures before any candidate execution. Add `--dependency-cache` only for isolated Node. Stage an optional fifth fixed member `dependencies.tar` (max 8 MiB); in the guest extract the controller-validated regular-file bundle under `/work/node_modules`, the common Node resolution ancestor of witness and checkout. No host bind, npm executable or package installation step. Each role's input manifest includes the exact bundle SHA-256, lock SHA-256, size/count and per-package name/version/SHA-512. Viewer validates this additive provenance only for the Node candidate profile and displays bundle identity. Repetitions share identical prepared bytes; changed lock can yield different closures for each commit.
+
+**Alternatives:** Mounting the operator cache exposes host files; staging packages independently per attempt risks mutable inputs and duplicated work; extracting them to the source checkout changes pinned input data without an explicit manifest; NODE_PATH is unreliable for ESM. A sibling dependency tree preserves both original source and native ESM resolution.
+
+**Consequences:** Dependency-free Node fixtures still work with no cache, but unsupported declarations or missing cache preflight fail rather than run partially. No packages are executed on the controller. The current materializer is limited to the narrowly defined npm v3 flat mandatory graph. Live evidence from the isolated dependency fixture is recorded separately from mocked/host-bootstrap tests.
+
+**Validation:** 31 focused Python tests passed including actual synthetic guest bootstrap importing a verified package; 16 Node tests, typecheck and focused lint passed. The opt-in live suite now includes the synthetic package dependency/reproduction test.

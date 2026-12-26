@@ -21,6 +21,7 @@ from .process import run_bounded
 from .snapshot import Snapshot, build_snapshot
 from .runtime import Runtime, local_runtime, validate_selector
 from .sandbox import DockerRunsc
+from .offline import DependencyBundle, prepare_dependencies
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
 Verdict = Literal["reproduced", "not_reproduced", "inconclusive"]
@@ -131,10 +132,10 @@ def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: byt
 
 def _observe_candidate(provider: DockerRunsc, snapshot: Snapshot, sha: str, role: str, attempt: int,
                        witness: bytes, test_id: str, timeout: float,
-                       cancelled: Callable[[], bool] | None) -> Observation:
+                       cancelled: Callable[[], bool] | None, dependency_bundle: DependencyBundle | None = None) -> Observation:
     started = time.monotonic()
     # Preflight/daemon/cleanup failures propagate. Never retry using the host.
-    result = provider.execute(snapshot, witness, test_id, timeout, cancelled)
+    result = provider.execute(snapshot, witness, test_id, timeout, cancelled, dependency_bundle=dependency_bundle)
     return Observation(role, sha, attempt, result.status, round((time.monotonic() - started) * 1000),
                        result.failure_signature, result.detail, result.stdout, result.stderr,
                        result.runtime_version)
@@ -142,13 +143,15 @@ def _observe_candidate(provider: DockerRunsc, snapshot: Snapshot, sha: str, role
 
 def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 test_id: str, *, repeats: int = 2, timeout: float = 15,
-                trust_local_code: bool = False, runtime_name: str = "python-unittest", sandbox_image_id: str | None = None, cancelled: Callable[[], bool] | None = None) -> dict:
+                trust_local_code: bool = False, runtime_name: str = "python-unittest", sandbox_image_id: str | None = None, dependency_cache: Path | None = None, cancelled: Callable[[], bool] | None = None) -> dict:
     if not trust_local_code:
         raise ValueError("Explicit trust is required for local code execution. Do not use untrusted repositories or witnesses.")
     if os.name != "posix":
         raise ValueError("The local runner currently supports POSIX (Linux/macOS) only.")
     if not 2 <= repeats <= 5 or not 0.1 <= timeout <= 120:
         raise ValueError("Repeats must be 2–5 and timeout must be 0.1–120 seconds")
+    if dependency_cache is not None and (sandbox_image_id is None or runtime_name != "node-typescript"):
+        raise ValueError("Offline dependency cache requires the isolated Node profile")
     validate_selector(runtime_name, test_id)
     provider = DockerRunsc(sandbox_image_id, runtime_name) if sandbox_image_id is not None else None
     # Candidate execution must never depend on a host language interpreter.
@@ -165,6 +168,11 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         root = Path(directory)
         good = build_snapshot(repo, good_sha, root / "good.tar")
         bad = build_snapshot(repo, suspect_sha, root / "suspect.tar")
+        bundles = {"known_good": None, "suspect": None}
+        if provider is not None and runtime_name == "node-typescript":
+            # Resolve both closures once before any guest runs. Never install on the host.
+            bundles["known_good"] = prepare_dependencies(good, dependency_cache, root / "good-deps.tar")
+            bundles["suspect"] = prepare_dependencies(bad, dependency_cache, root / "suspect-deps.tar")
         observations = []
         guest_version = None
         for attempt in range(1, repeats + 1):
@@ -172,7 +180,7 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 if provider is None:
                     observation = _observe(snapshot, sha, role, attempt, witness, test_id, timeout, runtime, cancelled)
                 else:
-                    observation = _observe_candidate(provider, snapshot, sha, role, attempt, witness, test_id, timeout, cancelled)
+                    observation = _observe_candidate(provider, snapshot, sha, role, attempt, witness, test_id, timeout, cancelled, bundles[role])
                     if observation.runtime_version is not None:
                         if guest_version is None:
                             guest_version = observation.runtime_version
@@ -199,7 +207,10 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         "execution_mode": mode,
         "environment": {"python": platform.python_version(), "platform": platform.system(), "machine": platform.machine()},
         "known_good_commit": good_sha,
-        "input_manifests": {"known_good": good.manifest, "suspect": bad.manifest},
+        "input_manifests": {
+            role: {**snapshot.manifest, **({"dependency_bundle": bundles[role].manifest} if bundles[role] is not None else {})}
+            for role, snapshot in (("known_good", good), ("suspect", bad))
+        },
         "suspect_commit": suspect_sha,
         "witness": {"name": witness_path.name, "sha256": hashlib.sha256(witness).hexdigest(), "test_id": test_id},
         "repeats": repeats,

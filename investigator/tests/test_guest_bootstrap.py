@@ -14,20 +14,28 @@ import unittest
 
 from investigator.sandbox import make_payload, parse_guest
 from investigator.snapshot import Snapshot, validate_archive
+from investigator.offline import prepare_dependencies
+from investigator.tests.fixtures_offline import offline_fixture
 
 
 class GuestBootstrapTests(unittest.TestCase):
-    def run_fixture(self, runtime, source_name, source, witness, selector, node=None):
+    def run_fixture(self, runtime, source_name, source, witness, selector, node=None, with_dependencies=False):
         with tempfile.TemporaryDirectory(prefix="projectx-bootstrap-fixture-") as folder:
             root = Path(folder)
             archive_path = root / "source.tar"
+            files = {source_name: source}
+            cache = root / "cache"
+            if with_dependencies:
+                files.update(offline_fixture(cache))
             with tarfile.open(archive_path, "w") as archive:
-                member = tarfile.TarInfo(source_name)
-                member.size = len(source)
-                archive.addfile(member, io.BytesIO(source))
+                for path, data in files.items():
+                    member = tarfile.TarInfo(path)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
             snapshot = Snapshot(archive_path, validate_archive(archive_path))
             payload = io.BytesIO()
-            make_payload(snapshot, witness, payload, runtime)
+            bundle = prepare_dependencies(snapshot, cache, root / "dependencies.tar") if with_dependencies else None
+            make_payload(snapshot, witness, payload, runtime, bundle)
             guest_root = root / "guest"
             guest_root.mkdir()
             # Production uses the fixed /work root and /usr/local/bin/node.
@@ -59,3 +67,12 @@ class GuestBootstrapTests(unittest.TestCase):
                                   b"export function test_case(){}", "test_case")
         self.assertEqual(result.status, "error")
         self.assertIsNone(result.runtime_version)
+
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable for trusted fixture")
+    def test_actual_guest_bootstrap_resolves_verified_dependency(self):
+        result = self.run_fixture(
+            "node-typescript", "billing.mts",
+            b"import {uniqueTotal} from 'projectx-fixture-math'; export const total = (items: number[]) => uniqueTotal(items);",
+            b"import assert from 'node:assert/strict'; import {total} from './checkout/billing.mts'; export function test_case(){assert.equal(total([5,5]),5);}",
+            "test_case", shutil.which("node"), with_dependencies=True)
+        self.assertEqual(result.status, "pass", result)

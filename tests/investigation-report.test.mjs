@@ -97,3 +97,18 @@ test("accepts Node candidate reports only with the matched Node profile and vers
   value.sandbox.profile = "docker-runsc-offline-python-v1";
   assert.throws(() => parseInvestigationReport(value), /malformed/);
 });
+
+test("validates offline bundle lock identity, package digests and candidate mode", () => {
+  const value = candidate();
+  value.runtime = { name: "node-typescript", version: "v24.24.0" };
+  value.witness.test_id = "test_duplicate";
+  value.sandbox.profile = "docker-runsc-offline-node-v1";
+  value.observations = value.observations.map(o => ({ ...o, runtime_version: "v24.24.0" }));
+  const manifest = value.input_manifests.known_good;
+  manifest.dependency_files = [{path:"package-lock.json", sha256:"c".repeat(64)}];
+  manifest.dependency_bundle = {policy:"npm-lock-v3-flat-offline-v1", archive_sha256:"d".repeat(64),
+    archive_bytes:10240, file_count:2, lock_sha256:"c".repeat(64), packages:[{name:"fixture-math",version:"1.0.0",sha512:"e".repeat(128)}]};
+  assert.equal(parseInvestigationReport(value).input_manifests.known_good.dependency_bundle.packages[0].name, "fixture-math");
+  manifest.dependency_bundle.lock_sha256 = "a".repeat(64);
+  assert.throws(() => parseInvestigationReport(value), /malformed/);
+});

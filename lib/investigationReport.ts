@@ -19,6 +19,14 @@ export interface SnapshotManifest {
   file_count: number;
   file_bytes: number;
   dependency_files: { path: string; sha256: string }[];
+  dependency_bundle?: {
+    policy: "npm-lock-v3-flat-offline-v1";
+    archive_sha256: string;
+    archive_bytes: number;
+    file_count: number;
+    lock_sha256: string;
+    packages: { name: string; version: string; sha512: string }[];
+  };
 }
 export interface InvestigationReport {
   schema_version: "1.0" | "1.1";
@@ -66,13 +74,27 @@ function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === "string" && pattern.test(value);
 }
 
+function validBundle(value: unknown, lockFiles: unknown[]): boolean {
+  return object(value) && value.policy === "npm-lock-v3-flat-offline-v1" &&
+    matches(value.archive_sha256, DIGEST) && int(value.archive_bytes, 1, 8 * 1024 * 1024) &&
+    int(value.file_count, 1, 2000) && matches(value.lock_sha256, DIGEST) &&
+    lockFiles.some(file => object(file) && file.path === "package-lock.json" && file.sha256 === value.lock_sha256) &&
+    Array.isArray(value.packages) && value.packages.length > 0 && value.packages.length <= 32 &&
+    value.packages.every(pkg => object(pkg) && str(pkg.name, 255) &&
+      matches(pkg.name, /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/) &&
+      str(pkg.version, 128) && matches(pkg.version, /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/) &&
+      matches(pkg.sha512, /^[a-f0-9]{128}$/)) &&
+    new Set(value.packages.map(pkg => pkg.name)).size === value.packages.length;
+}
+
 function validManifest(value: unknown): value is SnapshotManifest {
   return object(value) && matches(value.archive_sha256, DIGEST) &&
     int(value.archive_bytes, 1, 64 * 1024 * 1024) && int(value.file_count, 0, 10000) &&
     int(value.file_bytes, 0, 64 * 1024 * 1024) && value.file_bytes <= value.archive_bytes &&
     Array.isArray(value.dependency_files) && value.dependency_files.length <= 32 &&
     value.dependency_files.every((item) => object(item) && matches(item.path, /^[A-Za-z0-9_.-]{1,255}$/) &&
-      matches(item.sha256, DIGEST)) && new Set(value.dependency_files.map((item) => item.path)).size === value.dependency_files.length;
+      matches(item.sha256, DIGEST)) && new Set(value.dependency_files.map((item) => item.path)).size === value.dependency_files.length &&
+    (value.dependency_bundle === undefined || validBundle(value.dependency_bundle, value.dependency_files));
 }
 function validRuntimeAndInputs(input: Record<string, unknown>): boolean {
   const pythonId = /^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$/;
@@ -87,6 +109,13 @@ function validRuntimeAndInputs(input: Record<string, unknown>): boolean {
 }
 
 function validExecutionMode(input: Record<string, unknown>): boolean {
+  // Offline dependency evidence belongs only to the selected Node candidate.
+  if (object(input.input_manifests)) {
+    const hasBundle = [input.input_manifests.known_good, input.input_manifests.suspect]
+      .some(value => object(value) && value.dependency_bundle !== undefined);
+    if (hasBundle && (input.execution_mode !== "experimental_docker_runsc" ||
+        !object(input.runtime) || input.runtime.name !== "node-typescript")) return false;
+  }
   if (input.execution_mode === "trusted_local_subprocess") return true;
   if (input.schema_version !== "1.1" || input.execution_mode !== "experimental_docker_runsc" ||
       !object(input.sandbox) || !object(input.runtime)) return false;

@@ -65,6 +65,10 @@ export default function InvestigationsPage() {
                   <span className="font-medium">{role === "known_good" ? "Known-good" : "Suspect"} · {manifest.file_count} files · {manifest.archive_bytes.toLocaleString()} archive bytes</span>
                   <span className="font-mono break-all text-fg-muted">{manifest.archive_sha256}</span>
                   {manifest.dependency_files.map((file) => <span key={file.path} className="text-fg-muted break-all">{file.path}: <code>{file.sha256}</code></span>)}
+                  {manifest.dependency_bundle && <div className="mt-2 text-fg-muted break-all">
+                    Offline dependency bundle ({manifest.dependency_bundle.packages.length} packages): <code>{manifest.dependency_bundle.archive_sha256}</code>
+                    {manifest.dependency_bundle.packages.map(pkg => <div key={pkg.name}>{pkg.name}@{pkg.version}</div>)}
+                  </div>}
                 </div>;
               })}
             </section>
@@ -90,7 +94,7 @@ export default function InvestigationsPage() {
           </section>
           <section className="text-xs text-fg-muted flex flex-col gap-2">
             <h2 className="font-medium">Limits</h2>
-            <p>{report.execution_mode === "experimental_docker_runsc" ? "This report is from an experimental isolated-execution candidate. Live containment is not verified; it is not a forensic attestation." : "This is a local trusted-code run, not a hosted sandbox or forensic attestation."}</p>
+            <p>{report.execution_mode === "experimental_docker_runsc" ? "This report is from an experimental isolated-execution candidate. Full isolation approval remains pending; this is not a forensic attestation." : "This is a local trusted-code run, not a hosted sandbox or forensic attestation."}</p>
             {report.limitations.map((limit, index) => <p key={index}>{limit}</p>)}
           </section>
         </>

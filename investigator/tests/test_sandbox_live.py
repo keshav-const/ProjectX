@@ -13,6 +13,7 @@ from unittest.mock import patch
 from investigator.engine import investigate
 from investigator.sandbox import DockerRunsc
 from investigator.snapshot import build_snapshot
+from investigator.tests.fixtures_offline import offline_fixture
 
 IMAGE_ID = os.environ.get("PROJECTX_LIVE_SANDBOX_IMAGE_ID")
 
@@ -103,3 +104,25 @@ class Probe(unittest.TestCase):
         self.assertEqual(result.status, "error", result)
         self.assertIn("output_limit", result.detail)
         self.assertLessEqual(len(result.stdout), 12000)
+
+    def test_live_node_with_verified_offline_dependency(self):
+        cache = self.root / "cache"
+        for name, data in offline_fixture(cache).items():
+            (self.repo / name).write_bytes(data)
+        (self.repo / "billing.mts").write_text("import {uniqueTotal} from 'projectx-fixture-math'; export const total = (items: number[]) => uniqueTotal(items);")
+        self.git("add", "package.json", "package-lock.json", "billing.mts")
+        self.git("commit", "-qm", "dependency fixture good")
+        good = self.git("rev-parse", "HEAD")
+        (self.repo / "billing.mts").write_text("import {uniqueTotal} from 'projectx-fixture-math'; export const total = (items: number[]) => uniqueTotal(items)+5;")
+        self.git("add", "billing.mts")
+        self.git("commit", "-qm", "dependency fixture regression")
+        bad = self.git("rev-parse", "HEAD")
+        witness = self.root / "dependency-witness.mts"
+        witness.write_text("import assert from 'node:assert/strict'; import {total} from './checkout/billing.mts'; export function test_case(){ assert.equal(total([5,5]),5); }")
+        result = investigate(self.repo, good, bad, witness, "test_case", trust_local_code=True,
+                             runtime_name="node-typescript", sandbox_image_id=IMAGE_ID, dependency_cache=cache)
+        self.assertEqual(result["verdict"], "reproduced", result["observations"])
+        good_bundle = result["input_manifests"]["known_good"]["dependency_bundle"]
+        bad_bundle = result["input_manifests"]["suspect"]["dependency_bundle"]
+        self.assertEqual(good_bundle, bad_bundle)
+        self.assertEqual(good_bundle["packages"][0]["name"], "projectx-fixture-math")

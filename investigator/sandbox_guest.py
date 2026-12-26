@@ -21,6 +21,9 @@ def receive_payload(root, stream, runtime_name):
     witness_name, harness_name = PROFILES[runtime_name]
     limits = {"source.tar": MAX_SOURCE, witness_name: 256 * 1024,
               harness_name: 64 * 1024, "process.py": 64 * 1024}
+    required = set(limits)
+    if runtime_name == "node-typescript":
+        limits["dependencies.tar"] = 8 * 1024 * 1024
     seen = set()
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         for member in archive:
@@ -31,8 +34,9 @@ def receive_payload(root, stream, runtime_name):
             seen.add(member.name)
             with archive.extractfile(member) as source, (root / member.name).open("xb") as target:
                 shutil.copyfileobj(source, target, length=65536)
-    if seen != set(limits):
+    if not required.issubset(seen):
         raise ValueError("Missing input member")
+    return "dependencies.tar" in seen
 
 
 def run_guest(root, stream, runtime_name, test_id, timeout, node_executable="/usr/local/bin/node"):
@@ -47,10 +51,18 @@ def run_guest(root, stream, runtime_name, test_id, timeout, node_executable="/us
         inputs, checkout, home = root / "input", root / "checkout", root / "home"
         for path in (inputs, checkout, home):
             path.mkdir()
-        receive_payload(inputs, stream, runtime_name)
+        has_dependencies = receive_payload(inputs, stream, runtime_name)
         # Source bytes were bounded and validated independently by the controller.
         with tarfile.open(inputs / "source.tar", "r:") as archive:
             archive.extractall(checkout, filter="data")
+        if has_dependencies:
+            # Controller built this regular-file-only archive from verified lock
+            # tarballs. /work/node_modules is an ancestor of witness and checkout.
+            with tarfile.open(inputs / "dependencies.tar", "r:") as archive:
+                if any(not member.isfile() or not member.name.startswith("node_modules/") or member.issparse()
+                       for member in archive.getmembers()):
+                    raise ValueError("Invalid dependency bundle")
+                archive.extractall(root, filter="data")
         sys.path.insert(0, str(inputs))
         try:
             from process import run_bounded
