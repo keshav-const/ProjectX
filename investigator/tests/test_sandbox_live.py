@@ -4,6 +4,11 @@ Absent PROJECTX_LIVE_SANDBOX_IMAGE_ID genuinely skips the live tests. Never
 treat mocked policy tests as live enforcement or these probes as an escape audit.
 """
 import os
+import ipaddress
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import tempfile
@@ -126,3 +131,127 @@ class Probe(unittest.TestCase):
         bad_bundle = result["input_manifests"]["suspect"]["dependency_bundle"]
         self.assertEqual(good_bundle, bad_bundle)
         self.assertEqual(good_bundle["packages"][0]["name"], "projectx-fixture-math")
+
+    def docker(self, *args):
+        return subprocess.check_output(["docker", "--host", "unix:///var/run/docker.sock", *args],
+                                       text=True, timeout=10).strip()
+
+    def test_live_controlled_egress_denial(self):
+        # A real, reachable synthetic endpoint on the dedicated host's bridge.
+        # Never contact a third-party or production endpoint.
+        gateway = str(ipaddress.IPv4Address(self.docker("network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}")))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind((gateway, 0))
+            server.listen(2)
+            server.settimeout(2)
+            endpoint = (gateway, server.getsockname()[1])
+            # Positive control: verify the exact endpoint is listening.
+            with socket.create_connection(endpoint, timeout=1):
+                conn, _ = server.accept()
+                conn.close()
+            source = f"""import socket, unittest
+class Probe(unittest.TestCase):
+    def test_case(self):
+        with self.assertRaises(OSError):
+            with socket.create_connection({endpoint!r}, timeout=0.6):
+                pass
+"""
+            result = self.execute(source)
+            self.assertEqual(result.status, "pass", result)
+            server.settimeout(0.2)
+            with self.assertRaises(socket.timeout):
+                server.accept()
+
+    def test_live_tmpfs_bounds(self):
+        # Bounded sequential writes (at most the declared limit + 1 MiB per
+        # mount); always delete the synthetic file even on failed assertions.
+        source = """import errno, os, unittest
+from pathlib import Path
+class Probe(unittest.TestCase):
+    def test_case(self):
+        for folder, limit in (("/tmp",16),("/work",160),("/dev/shm",8)):
+            path = Path(folder) / "projectx-budget-probe"
+            exhausted = False
+            try:
+                with path.open("xb", buffering=0) as stream:
+                    chunk = b"x" * (1024*1024)
+                    for _ in range(limit+1):
+                        try:
+                            stream.write(chunk)
+                        except OSError as err:
+                            self.assertEqual(err.errno, errno.ENOSPC)
+                            exhausted = True
+                            break
+                self.assertTrue(exhausted, folder)
+            finally:
+                path.unlink(missing_ok=True)
+"""
+        result = self.execute(source, timeout=20)
+        self.assertEqual(result.status, "pass", result)
+
+    def test_live_bounded_process_creation_limit(self):
+        # At most 70 small, short-lived sleep processes on the disposable VM.
+        # A successful 70th spawn is a failed security gate, not a pass.
+        source = """import errno, subprocess, unittest
+class Probe(unittest.TestCase):
+    def test_case(self):
+        children = []
+        denied = False
+        try:
+            for _ in range(70):
+                try:
+                    children.append(subprocess.Popen(["/bin/sleep", "10"]))
+                except OSError as err:
+                    self.assertIn(err.errno, (errno.EAGAIN, errno.ENOMEM))
+                    denied = True
+                    break
+            self.assertTrue(denied, f"created {len(children)} children")
+        finally:
+            for child in children:
+                child.kill()
+            for child in children:
+                child.wait(timeout=2)
+"""
+        result = self.execute(source, timeout=15)
+        self.assertEqual(result.status, "pass", result)
+
+    def test_live_kernel_cgroup_controls_and_active_cancellation(self):
+        # Read independent host-kernel controls for the actual running
+        # container, not just Docker's requested HostConfig or guest reports.
+        cancel = threading.Event()
+        source = "import time, unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): time.sleep(25)\n"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(self.execute, source, 30, cancel.is_set)
+            try:
+                deadline = time.monotonic() + 12
+                container_id = ""
+                while time.monotonic() < deadline and not future.done():
+                    ids = self.docker("container", "ls", "--filter", "label=io.projectx.ephemeral=investigation",
+                                      "--filter", "status=running", "--no-trunc", "--format", "{{.ID}}").splitlines()
+                    if ids:
+                        self.assertEqual(len(ids), 1, "worker must be dedicated")
+                        container_id = ids[0]
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(container_id, "no running candidate container observed")
+                self.assertEqual(self.docker("container", "inspect", "--format", "{{.HostConfig.Runtime}}", container_id), "runsc")
+                pid = int(self.docker("container", "inspect", "--format", "{{.State.Pid}}", container_id))
+                group = next((line.split(":", 2)[2] for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+                              if line.startswith("0::")), None)
+                self.assertIsNotNone(group, "dedicated cgroup-v2 worker required for this probe")
+                self.assertIn(container_id[:12], group, "kernel cgroup must belong to the observed container")
+                cgroup = (Path("/sys/fs/cgroup") / group.lstrip("/")).resolve()
+                self.assertTrue(cgroup.is_relative_to("/sys/fs/cgroup"))
+                quota, period = (cgroup / "cpu.max").read_text().split()
+                self.assertNotEqual(quota, "max")
+                self.assertLessEqual(int(quota), int(period))
+                self.assertEqual((cgroup / "memory.max").read_text().strip(), str(512 * 1024 * 1024))
+                self.assertEqual((cgroup / "memory.swap.max").read_text().strip(), "0")
+                self.assertEqual((cgroup / "pids.max").read_text().strip(), "64")
+                print("Host kernel controls: cpu.max=" + quota + "/" + period + ", memory.max=536870912, memory.swap.max=0, pids.max=64", flush=True)
+            finally:
+                cancel.set()
+            result = future.result(timeout=40)
+            self.assertEqual(result.status, "error", result)
+            self.assertIn("cancelled", result.detail)
+        self.assertEqual(self.docker("container", "ls", "--all", "--filter", "label=io.projectx.ephemeral=investigation", "--format", "{{.ID}}"), "")

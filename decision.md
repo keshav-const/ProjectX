@@ -273,3 +273,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Dependency-free Node fixtures still work with no cache, but unsupported declarations or missing cache preflight fail rather than run partially. No packages are executed on the controller. The current materializer is limited to the narrowly defined npm v3 flat mandatory graph. Live evidence from the isolated dependency fixture is recorded separately from mocked/host-bootstrap tests.
 
 **Validation:** 31 focused Python tests passed including actual synthetic guest bootstrap importing a verified package; 16 Node tests, typecheck and focused lint passed. The opt-in live suite now includes the synthetic package dependency/reproduction test.
+
+## ADR-021 — Live controls: independent host cgroups and bounded guest probes
+
+**Status:** Implemented live probes; run results must be observed before declaring any gate passed.
+
+**Context:** A Docker HostConfig flag is requested configuration, not proof of host-kernel enforcement. Interface absence alone does not test a connection attempt. Testing a resource limit by unbounded stress is inappropriate.
+
+**Decision:** Use the dedicated synthetic worker only. Establish a positive-control listening TCP socket on the worker's own Docker bridge address, then verify the candidate cannot connect to that exact endpoint. Attempt bounded sequential writes one MiB above each tmpfs/shared-memory budget and require ENOSPC. Attempt at most 70 small, short-lived child processes and require denial before they are all created, then kill/reap every child. While a controlled guest is actually running, inspect its Docker runtime, identify the actual host process's cgroup-v2 path, require that it belongs to the generated container, and read independently enforced `cpu.max`, `memory.max`, `memory.swap.max` and `pids.max`. Trigger active cancellation and verify labeled inventory is empty. The tests do not alter cgroup limits or contact arbitrary external targets.
+
+**Alternatives:** Inspecting Docker configuration only misses runtime or kernel mismatches. A resource exhaustion benchmark with unbounded work can damage even shared CI; the bounded fixtures give direct, reviewable evidence. Measuring host cgroup controls is stronger than inferring quotas from noisy guest CPU timing. The cgroup-v1 environment would require a separate implementation; no fallback to guessed controls.
+
+**Consequences:** This probe suite is for a disposable dedicated Linux cgroup-v2 worker, not the application host. Host kernel limit checks do not by themselves establish guest-visible PID enforcement or actual OOM response; the bounded child test is a separate behavioral gate. A failing/unsupported test remains a security blocker; do not relax limits to pass it. See [gVisor resource model](https://gvisor.dev/docs/architecture_guide/resources/).
+
+**Validation:** Local opt-in discovery skips the new probes in the restricted workspace; real workflow outcome and logs must be reviewed. Explicit runtime and "no fallback" invariants remain unchanged.
