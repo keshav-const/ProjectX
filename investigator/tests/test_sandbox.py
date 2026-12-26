@@ -11,7 +11,7 @@ from investigator.sandbox import DockerRunsc, GuestResult, SandboxCleanupError, 
 from investigator.snapshot import Snapshot, validate_archive
 
 IMAGE = "sha256:" + "a" * 64
-DAEMON = {"OSType": "linux", "Runtimes": {"runsc": {}},
+DAEMON = {"ID": "dedicated-fixture-daemon", "OSType": "linux", "Runtimes": {"runsc": {}},
           "MemoryLimit": True, "SwapLimit": True, "CpuCfsQuota": True, "PidsLimit": True}
 GUEST = {"status": "pass", "failure_signature": None, "detail": "", "stdout": "test", "stderr": "", "runtime_version": "3.12.16"}
 
@@ -30,6 +30,8 @@ class FakeDocker:
         self.cleanup = cleanup
         self.daemon = daemon if daemon is not None else DAEMON
         self.input = None
+        self.container_name = None
+        self.container_id = "c" * 64
 
     def __call__(self, command, **kwargs):
         args = command[5:]
@@ -41,6 +43,7 @@ class FakeDocker:
         if args[:2] == ["image", "inspect"]:
             return response({"Id": IMAGE, "Os": "linux", "Config": {"Volumes": None}})
         if args[:2] == ["container", "create"]:
+            self.container_name = args[args.index("--name") + 1]
             return self.create
         if args[:2] == ["container", "start"]:
             self.input = kwargs["stdin"].read()
@@ -48,9 +51,12 @@ class FakeDocker:
         if args[:2] == ["container", "inspect"]:
             return self.state
         if args[:2] == ["container", "rm"]:
+            assert args[-1] == self.container_id
+            if not self.cleanup:
+                self.container_name = None
             return response()
         if args[:2] == ["container", "ls"]:
-            return response(self.calls[-2][-1] if self.cleanup else "")
+            return response(f"{self.container_name} {self.container_id}" if self.container_name else "")
         raise AssertionError(args[:2])
 
 
@@ -64,10 +70,11 @@ class SandboxTests(unittest.TestCase):
             member.size = 3
             archive.addfile(member, io.BytesIO(b"x=1"))
         self.snapshot = Snapshot(path, validate_archive(path))
+        self.state_dir = Path(tmp.name) / "worker"
 
     def execute(self, fake):
         with patch("investigator.sandbox.platform.system", return_value="Linux"):
-            return DockerRunsc(IMAGE, _runner=fake, _docker="/fake/docker").execute(
+            return DockerRunsc(IMAGE, state_dir=self.state_dir, _runner=fake, _docker="/fake/docker").execute(
                 self.snapshot, b"import unittest", "Test.test_case", 1)
 
     def test_payload_contains_only_four_fixed_members(self):
@@ -86,16 +93,17 @@ class SandboxTests(unittest.TestCase):
         self.assertIsNotNone(fake.input)
         self.assertEqual([args[:2] for args in fake.calls],
                          [["info", "--format"], ["image", "inspect"], ["container", "create"],
-                          ["container", "start"], ["container", "inspect"], ["container", "rm"], ["container", "ls"]])
+                          ["container", "start"], ["container", "inspect"], ["container", "ls"], ["container", "rm"], ["container", "ls"]])
         name = fake.calls[2][fake.calls[2].index("--name") + 1]
-        self.assertEqual(fake.calls[-2][-1], name)
+        self.assertTrue(name.startswith("projectx-investigation-"))
+        self.assertEqual(fake.calls[-2][-1], fake.container_id)
+        self.assertFalse((self.state_dir / "pending.json").exists())
 
-    def test_timeout_cancellation_and_create_failure_still_clean_up(self):
+    def test_timeout_cancellation_and_output_limit_still_clean_up(self):
         for fake, status in (
             (FakeDocker(start=response(reason="timeout")), "timeout"),
             (FakeDocker(start=response(reason="cancelled")), "error"),
             (FakeDocker(start=response(reason="output_limit")), "error"),
-            (FakeDocker(create=response("ambiguous", code=1)), "error"),
         ):
             with self.subTest(status=status):
                 self.assertEqual(self.execute(fake).status, status)
@@ -139,3 +147,32 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(parse_guest(json.dumps(node), "python-unittest").status, "error")
         self.assertEqual(parse_guest(json.dumps({**node, "runtime_version": "v23.5.0"}), "node-typescript").status, "error")
         self.assertEqual(parse_guest(json.dumps({**node, "status": "error", "runtime_version": None}), "node-typescript").status, "error")
+
+    def test_ambiguous_creation_persists_quarantine_until_reconciled(self):
+        fake = FakeDocker(create=response(reason="timeout"))
+        with self.assertRaisesRegex(SandboxCleanupError, "Ambiguous"):
+            self.execute(fake)
+        self.assertTrue((self.state_dir / "pending.json").is_file())
+        calls = len(fake.calls)
+        with self.assertRaisesRegex(SandboxCleanupError, "Pending"):
+            self.execute(fake)
+        self.assertEqual(len(fake.calls), calls)
+        with patch("investigator.sandbox.platform.system", return_value="Linux"):
+            provider = DockerRunsc(IMAGE, state_dir=self.state_dir, _runner=fake, _docker="/fake/docker")
+            self.assertEqual(provider.reconcile()["status"], "pending")
+            self.assertTrue((self.state_dir / "pending.json").is_file())
+            with self.assertRaises(SandboxCleanupError):
+                provider.reconcile(apply=True)
+            self.assertEqual(provider.reconcile(apply=True, confirm_daemon_quiescent=True)["status"], "reconciled")
+        self.assertFalse((self.state_dir / "pending.json").exists())
+
+    def test_failed_or_malformed_creation_retains_pending_record(self):
+        for creation in (response("daemon error", code=1), response("malformed ID")):
+            with self.subTest(creation=creation):
+                fake = FakeDocker(create=creation)
+                with self.assertRaisesRegex(SandboxCleanupError, "Ambiguous"):
+                    self.execute(fake)
+                self.assertTrue((self.state_dir / "pending.json").is_file())
+                with patch("investigator.sandbox.platform.system", return_value="Linux"):
+                    provider = DockerRunsc(IMAGE, state_dir=self.state_dir, _runner=fake, _docker="/fake/docker")
+                    self.assertEqual(provider.reconcile(apply=True, confirm_daemon_quiescent=True)["status"], "reconciled")

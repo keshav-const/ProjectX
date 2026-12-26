@@ -105,3 +105,5 @@ python -m investigator.demo --runtime node-typescript \
 ```
 
 Candidate only, trusted synthetic fixtures exclusively until live worker validation. A missing/old guest runtime is an error and never executes on the host.
+
+For isolated runs, `--sandbox-state-dir` optionally selects a persistent, private, shared-by-all-local-controllers worker state directory. See [durable single-worker recovery](execution-security.md#durable-single-worker-recovery) for quarantine diagnostics and the dry-run/apply reconciliation commands. It does not affect trusted local execution.

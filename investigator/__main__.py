@@ -20,6 +20,7 @@ def main(argv=None) -> int:
     parser.add_argument("--test-id", required=True, help="Class.test_method (Python) or test_function (Node)")
     parser.add_argument("--runtime", choices=["python-unittest", "node-typescript"], default="python-unittest")
     parser.add_argument("--sandbox-image-id", help="Experimental, unvalidated Docker/runsc runtime candidate; trusted fixtures only, immutable local sha256 ID")
+    parser.add_argument("--sandbox-state-dir", type=Path, help="Private operator-owned durable worker state directory (default ~/.projectx/runsc-worker)")
     parser.add_argument("--dependency-cache", type=Path, help="Operator-preprovisioned SHA-512 .tgz cache, isolated Node only")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=15)
@@ -32,7 +33,7 @@ def main(argv=None) -> int:
         parser.error("Output already exists; choose a new report path")
     try:
         report = investigate(args.repo, args.known_good, args.suspect, args.witness, args.test_id,
-                             repeats=args.repeats, timeout=args.timeout, trust_local_code=True, runtime_name=args.runtime, sandbox_image_id=args.sandbox_image_id, dependency_cache=args.dependency_cache)
+                             repeats=args.repeats, timeout=args.timeout, trust_local_code=True, runtime_name=args.runtime, sandbox_image_id=args.sandbox_image_id, dependency_cache=args.dependency_cache, sandbox_state_dir=args.sandbox_state_dir)
         with args.output.open("x", encoding="utf-8") as output:
             json.dump(report, output, indent=2)
             output.write("\n")

@@ -70,3 +70,17 @@ A real isolated Node differential probe joins the Python live tests. Do not repo
 ### Measured resource and egress probes
 
 The dedicated suite now exercises the worker's own listening TCP endpoint (positive host control, denied guest connection), the 16 MiB /tmp, 160 MiB /work and 8 MiB /dev/shm bounds with capped synthetic writes, and up to 70 short-lived child processes with required denial/cleanup. It observes an active candidate's actual Linux cgroup-v2 CPU, memory, swap and PID controls via its host PID and container-specific path, then cancels the running job and verifies cleanup. These measurements are stronger than inspecting requested flags but are not an escape audit or a destructive OOM benchmark. The cgroup-v2 probe fails unsupported workers rather than guessing. Run only on a disposable dedicated worker and do not record success unless the real suite passes.
+
+### Durable single-worker recovery
+
+A dedicated worker uses `~/.projectx/runsc-worker` by default; set `--sandbox-state-dir` to a persistent private directory if required. Every controller for that daemon must use the same directory. The controller takes an exclusive lease and records a durable pending intent before create, then records the immutable container ID before start. An unsuccessful or ambiguous create or unverified cleanup quarantines the worker. Never change directories to bypass quarantine.
+
+Stop scheduling and establish that outstanding daemon create requests have settled. Inspect the private state and the dedicated daemon, then use the independent operator CLI:
+
+```sh
+python -m investigator.reconcile --state-dir ~/.projectx/runsc-worker
+# Only after the operator verifies quiescence and the expected identity:
+python -m investigator.reconcile --state-dir ~/.projectx/runsc-worker --apply --confirm-daemon-quiescent
+```
+
+The first command does not remove anything. The second verifies the daemon identity, matches only the journaled labeled container, removes by full ID, checks its absence, and then clears the durable intent. Never run broad label-based deletion. Changed daemon identity, conflicting container identity or invalid state requires investigation; do not manually discard the record merely to get another job running. This protocol assumes a trusted local daemon and private operator-owned persistent filesystem, not multiple independently configured schedulers.

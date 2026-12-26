@@ -20,6 +20,7 @@ from .sandbox_policy import LABEL, SandboxPolicy
 from .snapshot import Snapshot
 from .runtime import valid_version
 from .offline import DependencyBundle, MAX_BUNDLE
+from .worker_state import PendingContainer, WorkerJournal, WorkerStateError
 
 HERE = Path(__file__).resolve().parent
 CLIENT_LIMIT = 256 * 1024
@@ -99,7 +100,7 @@ def parse_guest(output: str, runtime_name: str = "python-unittest") -> GuestResu
 class DockerRunsc:
     """Local dedicated Linux daemon only. Injectable runner for unit tests."""
 
-    def __init__(self, image_id: str, runtime_name: str = "python-unittest", *, _runner=run_bounded, _docker: str | None = None):
+    def __init__(self, image_id: str, runtime_name: str = "python-unittest", *, state_dir: Path | None = None, _runner=run_bounded, _docker: str | None = None):
         self.policy = SandboxPolicy(image_id, runtime_name)
         if platform.system() != "Linux":
             raise SandboxError("Dedicated Linux Docker worker required")
@@ -108,6 +109,7 @@ class DockerRunsc:
             raise SandboxError("Docker executable unavailable; no fallback will run")
         self.docker = str(Path(docker).resolve())
         self.runner = _runner
+        self.journal = WorkerJournal(state_dir or (Path.home() / ".projectx" / "runsc-worker"))
 
     def _call(self, root: Path, args: list[str], *, timeout: float = 15,
               stdin: BinaryIO | None = None, cancelled: Callable[[], bool] | None = None) -> ProcessOutcome:
@@ -132,21 +134,68 @@ class DockerRunsc:
         except ValueError as exc:
             raise SandboxError("Malformed Docker inspection response") from exc
 
-    def _preflight(self, root: Path) -> None:
-        self.policy.verify_daemon(self._json(root, ["info", "--format", "{{json .}}"]))
-        self.policy.verify_image(self._json(root, ["image", "inspect", "--format", "{{json .}}", self.policy.image_id]))
+    def _daemon(self, root: Path) -> str:
+        info = self._json(root, ["info", "--format", "{{json .}}"])
+        self.policy.verify_daemon(info)
+        daemon_id = info.get("ID")
+        if not isinstance(daemon_id, str) or not 0 < len(daemon_id) <= 256:
+            raise SandboxError("Docker daemon identity unavailable")
+        return daemon_id
 
-    def _cleanup(self, root: Path, name: str) -> None:
-        # Always remove even when create/start timed out or was cancelled. A
-        # killed Docker CLI is not proof that daemon-side execution stopped.
+    def _preflight(self, root: Path) -> str:
+        daemon_id = self._daemon(root)
+        self.policy.verify_image(self._json(root, ["image", "inspect", "--format", "{{json .}}", self.policy.image_id]))
+        return daemon_id
+
+    def _inventory(self, root: Path) -> dict[str, str]:
+        remaining = self._call(root, ["container", "ls", "--all", "--filter", f"label={LABEL}",
+                                      "--no-trunc", "--format", "{{.Names}} {{.ID}}"])
+        if remaining.reason != "completed" or remaining.returncode != 0:
+            raise SandboxCleanupError("Cannot verify labeled inventory; quarantine worker")
+        entries = {}
+        for line in remaining.stdout.splitlines():
+            parts = line.split()
+            if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[1]) or parts[0] in entries:
+                raise SandboxCleanupError("Ambiguous labeled inventory; quarantine worker")
+            entries[parts[0]] = parts[1]
+        return entries
+
+    def _cleanup(self, root: Path, record: PendingContainer) -> None:
+        # Remove only the journaled, labeled container by immutable ID, never
+        # an unrelated container that happens to reuse a name.
         try:
-            self._call(root, ["container", "rm", "--force", name])
-            remaining = self._call(root, ["container", "ls", "--all", "--filter", f"label={LABEL}",
-                                          "--format", "{{.Names}}"])
-            if remaining.reason != "completed" or remaining.returncode != 0 or name in remaining.stdout.splitlines():
-                raise SandboxCleanupError(f"Cannot verify cleanup of {name}; quarantine worker")
+            observed_id = self._inventory(root).get(record.name)
+            if observed_id is not None:
+                if record.container_id is not None and record.container_id != observed_id:
+                    raise SandboxCleanupError("Journal/container identity mismatch; quarantine worker")
+                self._call(root, ["container", "rm", "--force", observed_id])
+            if record.name in self._inventory(root):
+                raise SandboxCleanupError(f"Cannot verify cleanup of {record.name}; quarantine worker")
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            raise SandboxCleanupError(f"Cannot verify cleanup of {name}; quarantine worker") from exc
+            raise SandboxCleanupError(f"Cannot verify cleanup of {record.name}; quarantine worker") from exc
+
+    def reconcile(self, *, apply: bool = False, confirm_daemon_quiescent: bool = False) -> dict:
+        """Independent controller-side recovery; no broad label-based deletion."""
+        if apply and not confirm_daemon_quiescent:
+            raise SandboxCleanupError("Confirm dedicated daemon is quiescent before recovery")
+        with self.journal.locked() as journal:
+            record = journal.pending()
+            if record is None:
+                return {"status": "clean"}
+            if record.image_id != self.policy.image_id or record.runtime_name != self.policy.runtime_name:
+                raise SandboxCleanupError("Recovery profile does not match pending record")
+            with tempfile.TemporaryDirectory(prefix="projectx-reconcile-") as directory:
+                root = Path(directory)
+                if self._daemon(root) != record.daemon_id:
+                    raise SandboxCleanupError("Daemon identity changed; do not clear pending state")
+                observed = self._inventory(root).get(record.name)
+                if observed is not None and record.container_id is not None and observed != record.container_id:
+                    raise SandboxCleanupError("Journal/container identity mismatch")
+                if not apply:
+                    return {"status": "pending", "name": record.name, "container_id": observed}
+                self._cleanup(root, record)
+                journal.clear()
+                return {"status": "reconciled", "name": record.name}
 
     def execute(self, snapshot: Snapshot, witness: bytes, test_id: str, timeout: float,
                 cancelled: Callable[[], bool] | None = None, *, dependency_bundle: DependencyBundle | None = None) -> GuestResult:
@@ -155,25 +204,43 @@ class DockerRunsc:
         name = "projectx-investigation-" + uuid.uuid4().hex
         guest_code = (HERE / "sandbox_guest.py").read_text(encoding="utf-8")
         create = self.policy.create_args(name, guest_code, test_id, timeout)
-        with tempfile.TemporaryDirectory(prefix="projectx-docker-client-") as folder:
-            root = Path(folder)
-            # Check availability before sending any repository/witness bytes.
-            self._preflight(root)
-            with tempfile.TemporaryFile() as payload:
-                make_payload(snapshot, witness, payload, self.policy.runtime_name, dependency_bundle)
-                try:
-                    created = self._call(root, create)
-                    if created.reason != "completed" or created.returncode != 0 or not re.fullmatch(r"[0-9a-f]{64}", created.stdout.strip()):
-                        return GuestResult("error", detail="Sandbox creation failed")
-                    outcome = self._call(root, ["container", "start", "--attach", "--interactive", name],
-                                         timeout=timeout + 20, stdin=payload, cancelled=cancelled)
-                    if outcome.reason == "timeout":
-                        return GuestResult("timeout", detail="Sandbox wall-clock deadline exceeded")
-                    if outcome.reason != "completed" or outcome.returncode != 0:
-                        return GuestResult("error", detail=f"Sandbox stopped: {outcome.reason}; exit {outcome.returncode}")
-                    state = self._json(root, ["container", "inspect", "--format", "{{json .State}}", name])
-                    if state.get("Running") is not False or state.get("ExitCode") != 0 or state.get("OOMKilled") is not False:
-                        return GuestResult("error", detail="Sandbox did not exit cleanly")
-                    return parse_guest(outcome.stdout, self.policy.runtime_name)
-                finally:
-                    self._cleanup(root, name)
+        try:
+            with self.journal.locked() as journal:
+                if journal.pending() is not None:
+                    raise SandboxCleanupError("Pending container requires reconciliation; quarantine worker")
+                with tempfile.TemporaryDirectory(prefix="projectx-docker-client-") as folder:
+                    root = Path(folder)
+                    # Check availability before sending any repository/witness bytes.
+                    daemon_id = self._preflight(root)
+                    with tempfile.TemporaryFile() as payload:
+                        make_payload(snapshot, witness, payload, self.policy.runtime_name, dependency_bundle)
+                        record = PendingContainer(name, self.policy.image_id, self.policy.runtime_name, daemon_id)
+                        journal.begin(record)
+                        try:
+                            created = self._call(root, create)
+                            if created.reason != "completed" or created.returncode != 0 or not re.fullmatch(r"[0-9a-f]{64}", created.stdout.strip()):
+                                # A timed-out create can complete late. Retain durable
+                                # quarantine state until operator confirms daemon quiescence.
+                                raise SandboxCleanupError("Ambiguous sandbox creation; reconcile worker")
+                            journal.mark_created(created.stdout.strip())
+                            record = journal.pending()
+                            outcome = self._call(root, ["container", "start", "--attach", "--interactive", record.container_id],
+                                                 timeout=timeout + 20, stdin=payload, cancelled=cancelled)
+                            if outcome.reason == "timeout":
+                                return GuestResult("timeout", detail="Sandbox wall-clock deadline exceeded")
+                            if outcome.reason != "completed" or outcome.returncode != 0:
+                                return GuestResult("error", detail=f"Sandbox stopped: {outcome.reason}; exit {outcome.returncode}")
+                            state = self._json(root, ["container", "inspect", "--format", "{{json .State}}", record.container_id])
+                            if state.get("Running") is not False or state.get("ExitCode") != 0 or state.get("OOMKilled") is not False:
+                                return GuestResult("error", detail="Sandbox did not exit cleanly")
+                            return parse_guest(outcome.stdout, self.policy.runtime_name)
+                        finally:
+                            # Always try cleanup; keep state on ambiguous creation even
+                            # if the immediate inventory is empty.
+                            pending = journal.pending()
+                            if pending is not None:
+                                self._cleanup(root, pending)
+                                if pending.container_id is not None:
+                                    journal.clear()
+        except WorkerStateError as exc:
+            raise SandboxCleanupError(str(exc)) from exc

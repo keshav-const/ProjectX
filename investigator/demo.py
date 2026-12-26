@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--runtime", choices=["python-unittest", "node-typescript"], default="python-unittest")
     parser.add_argument("--sandbox-image-id", help="Experimental dedicated Docker/runsc worker")
+    parser.add_argument("--sandbox-state-dir", type=Path, help="Private durable worker state directory")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new report path; existing reports are not overwritten")
@@ -64,7 +65,7 @@ def main():
         # Both commits and witness are fixed, trusted synthetic code.
         try:
             report = investigate(repo, good, bad, witness, test_id, trust_local_code=True,
-                                 runtime_name=args.runtime, sandbox_image_id=args.sandbox_image_id)
+                                 runtime_name=args.runtime, sandbox_image_id=args.sandbox_image_id, sandbox_state_dir=args.sandbox_state_dir)
         except (ValueError, OSError, subprocess.SubprocessError, SandboxError) as exc:
             parser.error(str(exc))
         args.output.parent.mkdir(parents=True, exist_ok=True)

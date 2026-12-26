@@ -78,3 +78,5 @@ flowchart TD
 ```
 
 See [decision.md](../decision.md) for choices and alternatives; [roadmap](roadmap-v2.md) for release gates.
+
+The candidate worker additionally maintains a controller-owned durable single-worker lease and pending container journal. The operator-only reconciler uses the recorded daemon/container identities and explicit quiescence confirmation, rather than deleting by label alone. See [worker recovery](execution-security.md#durable-single-worker-recovery); these controls are not distributed orchestration.

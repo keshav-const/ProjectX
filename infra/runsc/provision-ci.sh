@@ -17,7 +17,7 @@ sudo apt-get install -y runsc
 sudo runsc install
 sudo systemctl restart docker
 runsc --version
-docker info --format 'Docker runtimes: {{json .Runtimes}}'
+docker info --format '{{json .Runtimes}}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "runsc" in d; print("Docker runtime paths:", {k:v.get("path") for k,v in d.items()})'
 python3 --version
 # Tags are discovered only in provisioning; build against resolved registry
 # digests and execute by exact local image ID. Record both for the validation.

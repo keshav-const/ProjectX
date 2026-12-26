@@ -287,3 +287,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** This probe suite is for a disposable dedicated Linux cgroup-v2 worker, not the application host. Host kernel limit checks do not by themselves establish guest-visible PID enforcement or actual OOM response; the bounded child test is a separate behavioral gate. A failing/unsupported test remains a security blocker; do not relax limits to pass it. See [gVisor resource model](https://gvisor.dev/docs/architecture_guide/resources/).
 
 **Validation:** Local opt-in discovery skips the new probes in the restricted workspace; real workflow outcome and logs must be reviewed. Explicit runtime and "no fallback" invariants remain unchanged.
+
+## ADR-022 — Durable worker lease and independently recoverable pending container
+
+**Status:** Implemented and locally tested; dedicated real-container recovery validation is a separate gate.
+
+**Context:** A kill or crash between container creation and cleanup bypasses Python's finally block. Even an apparently failed Docker create can be ambiguous. In-memory locks or deleting all containers matching a label are insufficient.
+
+**Decision:** Use an operator-owned mode-0700 state directory and one persistent lock file (POSIX flock) for the dedicated worker. Before sending create, durably record generated name, immutable image, runtime profile and daemon ID; after create, durably record the full container ID. Atomic replace and file/directory fsync make the intent survive a controller process crash. Start by immutable ID; on normal completion/remove, verify exact name and ID against labeled inventory. Keep the journal and refuse further work on all ambiguous creation responses or uncertain cleanup. An independent CLI defaults to dry-run, compares profile, daemon and container identity, and permits deletion of only the journaled container after explicit operator confirmation that scheduling and outstanding create requests have settled.
+
+**Alternatives:** In-memory locking cannot survive a controller process crash; Docker's auto-remove does not solve uncertain creation or establish cleanup evidence; deleting every labeled container can destroy another worker's job. A distributed scheduler or database-backed lease is appropriate for a later multi-worker service, not a single dedicated candidate worker.
+
+**Consequences:** All controllers for one daemon must share the same persistent state directory; operators must not bypass quarantine by switching directories. Local disk failure, replaced daemon identity, malformed state or unavailable inspection requires manual investigation. Operator confirmation is not an automated proof of daemon quiescence. The CLI is not exposed to user/agent code. This is not a multi-tenant queue or host power-loss certification.
+
+**Validation:** Focused tests cover private permissions, exclusive lease, persisted record, failed and malformed create, ambiguous timeout, refusal to reschedule, dry-run and explicit apply; a separate live probe will verify recovery from a controller process exit on the disposable worker.

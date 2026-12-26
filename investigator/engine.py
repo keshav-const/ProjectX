@@ -143,7 +143,7 @@ def _observe_candidate(provider: DockerRunsc, snapshot: Snapshot, sha: str, role
 
 def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 test_id: str, *, repeats: int = 2, timeout: float = 15,
-                trust_local_code: bool = False, runtime_name: str = "python-unittest", sandbox_image_id: str | None = None, dependency_cache: Path | None = None, cancelled: Callable[[], bool] | None = None) -> dict:
+                trust_local_code: bool = False, runtime_name: str = "python-unittest", sandbox_image_id: str | None = None, dependency_cache: Path | None = None, sandbox_state_dir: Path | None = None, cancelled: Callable[[], bool] | None = None) -> dict:
     if not trust_local_code:
         raise ValueError("Explicit trust is required for local code execution. Do not use untrusted repositories or witnesses.")
     if os.name != "posix":
@@ -153,7 +153,9 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
     if dependency_cache is not None and (sandbox_image_id is None or runtime_name != "node-typescript"):
         raise ValueError("Offline dependency cache requires the isolated Node profile")
     validate_selector(runtime_name, test_id)
-    provider = DockerRunsc(sandbox_image_id, runtime_name) if sandbox_image_id is not None else None
+    if sandbox_state_dir is not None and sandbox_image_id is None:
+        raise ValueError("Worker state directory requires isolated execution")
+    provider = DockerRunsc(sandbox_image_id, runtime_name, **({"state_dir": sandbox_state_dir} if sandbox_state_dir is not None else {})) if sandbox_image_id is not None else None
     # Candidate execution must never depend on a host language interpreter.
     runtime = local_runtime(runtime_name) if provider is None else None
     repo = repo.resolve(strict=True)
