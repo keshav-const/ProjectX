@@ -29,6 +29,8 @@ GitHub auth and repository selection → selected source files → five LLM spec
 | `lib/scoring.ts` | Validate selected review coverage; aggregate weighted scores only when complete |
 | `lib/orchestrator.ts` | Existing parallel specialist orchestration; defer scoring to coverage gate |
 | `app/api/analyze*/route.ts` | Preserve existing authorization; handle incomplete review safely |
+| `investigator/snapshot.py` | Stream, validate and hash immutable archives; root dependency descriptor manifest |
+| `investigator/process.py` | Bounded POSIX output, timeout, cancellation and process-group lifecycle |
 | `investigator/engine.py` | Resolve commits, snapshot, execute repeated witness, classify evidence |
 | `investigator/harness.py` | Run exactly one unittest method; distinguish pass, assertion failure, other errors |
 | `investigator/__main__.py` | Explicitly trusted local CLI; write report once |
@@ -39,7 +41,7 @@ GitHub auth and repository selection → selected source files → five LLM spec
 
 ### Evidence contract (schema 1.0)
 
-A report identifies the two resolved commit IDs, witness name/test ID/SHA-256, runner and schema versions, Python version/OS/architecture, configured repeats and timeout, timestamp, verdict and observations. Each observation identifies its role, commit, attempt, measured wall time (including archive setup), status, assertion signature or null, and truncated detail/stdout/stderr. Report contains no witness source file itself; keep the witness beside the report to re-run.
+Phase 2 adds `input_manifests` with each exact archive SHA-256, byte/file counts and root dependency descriptor hashes. A report identifies the two resolved commit IDs, witness name/test ID/SHA-256, runner and schema versions, Python version/OS/architecture, configured repeats and timeout, timestamp, verdict and observations. Each observation identifies its role, commit, attempt, measured wall time (including archive setup), status, assertion signature or null, and truncated detail/stdout/stderr. Report contains no witness source file itself; keep the witness beside the report to re-run.
 
 - `reproduced`: all known-good attempts pass; all suspect attempts fail at the same asserted witness line with the same error type/message. Minimum two attempts per side.
 - `not_reproduced`: all attempts on both sides pass.

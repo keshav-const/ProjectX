@@ -69,6 +69,11 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "reproduced")
         self.assertEqual(report["known_good_commit"], self.good)
         self.assertEqual(report["suspect_commit"], self.bad)
+        manifests = report["input_manifests"]
+        for role, sha in (("known_good", self.good), ("suspect", self.bad)):
+            archive = subprocess.check_output(["git", "-C", str(self.repo), "archive", "--format=tar", sha])
+            self.assertEqual(manifests[role]["archive_sha256"], hashlib.sha256(archive).hexdigest())
+            self.assertEqual(manifests[role]["file_count"], 1)
         self.assertEqual(report["witness"]["sha256"], hashlib.sha256(self.witness.read_bytes()).hexdigest())
         self.assertEqual([o["status"] for o in report["observations"]],
                          ["pass", "assertion_failed", "pass", "assertion_failed"])

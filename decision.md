@@ -115,3 +115,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Output-limited jobs are inconclusive; no complete log is retained in this mode. The POSIX local runner is still *trusted only*. Docker commands will need a separate lifecycle cleanup step.
 
 **Validation:** Real synthetic subprocess tests for both streams, flood limit, timeouts, pre-start and mid-run cancellation, and pipe-holding ordinary children; differential regression tests verify stopped attempts cannot confirm a bug.
+
+## ADR-010 — Prevalidated, content-addressed source snapshots
+
+**Status:** Accepted · implemented
+
+**Context:** The old runner created an archive per attempt and checked its byte size only after Git finished writing. Archive paths, duplicate members and dependency identity were not independently recorded.
+
+**Decision:** Stream each resolved commit's Git tar archive into an operator-owned exclusive temporary file with a hard 64 MiB cap and 30-second deadline. Validate before extraction: regular files/directories only, at most 10,000 members, bounded extracted size, no links/sparse files/path traversal or case/Unicode-normalized path collisions. Reuse those exact bytes across attempts while extracting into a fresh directory each time. Record SHA-256, byte/file counts and hashes of recognized root lockfiles/manifests in `input_manifests`.
+
+**Alternatives:** A working directory copy includes dirty/untracked content; a full Git clone includes repository metadata and unnecessary history; archive-per-attempt wastes work and weakens input identity; installing dependencies via npm/pip in the worker introduces network and supply-chain risks. This is a provenance manifest, not dependency resolution.
+
+**Consequences:** Case-colliding trees, linked artifacts and large repos are explicitly rejected; submodules/export-ignore remain Git archive limitations. Only recognized root dependency descriptors are hashed separately (all archived files are covered by the archive digest). No dependencies are installed. Reports without the additive manifest remain legitimate Phase 1 reports. Archive failure is a preflight failure, not a confirmed result.
+
+**Validation:** Synthetic duplicate/traversal/link/collision/size/count cases and live differential tests verify exact Git archive hashes and fresh snapshots.

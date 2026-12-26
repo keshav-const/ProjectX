@@ -19,11 +19,11 @@ from typing import Callable, Literal
 
 from . import RUNNER_VERSION, SCHEMA_VERSION
 from .process import run_bounded
+from .snapshot import Snapshot, build_snapshot
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
 Verdict = Literal["reproduced", "not_reproduced", "inconclusive"]
 MAX_WITNESS_BYTES = 256 * 1024
-MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
 MAX_OUTPUT_BYTES = 12000
 TEST_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$")
 HARNESS = Path(__file__).with_name("harness.py").resolve()
@@ -76,25 +76,7 @@ def resolve_commit(repo: Path, ref: str) -> str:
     return sha
 
 
-def _snapshot(repo: Path, sha: str, directory: Path) -> None:
-    # Source tree from Git, not the developer's dirty working directory.
-    # Limit archive bytes before reading them into memory.
-    with tempfile.TemporaryFile() as archive_file:
-        subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", sha],
-                       stdout=archive_file, stderr=subprocess.PIPE, check=True, timeout=30)
-        if archive_file.tell() > MAX_SNAPSHOT_BYTES:
-            raise ValueError("Snapshot exceeds 64 MiB local runner limit")
-        archive_file.seek(0)
-        with tarfile.open(fileobj=archive_file, mode="r:") as archive:
-            # PEP 706 data filter blocks unsafe paths and links; disallow all
-            # links entirely for this initial small-repository runner.
-            members = archive.getmembers()
-            if any(not (m.isfile() or m.isdir()) for m in members):
-                raise ValueError("Snapshot contains unsupported links or special files")
-            archive.extractall(directory, members=members, filter="data")
-
-
-def _observe(repo: Path, sha: str, role: str, attempt: int, witness: bytes,
+def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: bytes,
              test_id: str, timeout: float, cancelled: Callable[[], bool] | None = None) -> Observation:
     started = time.monotonic()
     def observation(status: Status, **kwargs) -> Observation:
@@ -107,7 +89,7 @@ def _observe(repo: Path, sha: str, role: str, attempt: int, witness: bytes,
             root = Path(directory)
             checkout = root / "checkout"
             checkout.mkdir()
-            _snapshot(repo, sha, checkout)
+            snapshot.extract(checkout)
             test_path = root / "witness.py"
             test_path.write_bytes(witness)
             result_path = root / "result.json"
@@ -166,11 +148,15 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
     good_sha, suspect_sha = resolve_commit(repo, known_good), resolve_commit(repo, suspect)
     if good_sha == suspect_sha:
         raise ValueError("Known-good and suspect refs resolve to the same commit")
-    observations = [
-        _observe(repo, sha, role, attempt, witness, test_id, timeout, cancelled)
-        for attempt in range(1, repeats + 1)
-        for role, sha in (("known_good", good_sha), ("suspect", suspect_sha))
-    ]
+    with tempfile.TemporaryDirectory(prefix="projectx-inputs-") as directory:
+        root = Path(directory)
+        good = build_snapshot(repo, good_sha, root / "good.tar")
+        bad = build_snapshot(repo, suspect_sha, root / "suspect.tar")
+        observations = [
+            _observe(snapshot, sha, role, attempt, witness, test_id, timeout, cancelled)
+            for attempt in range(1, repeats + 1)
+            for role, sha, snapshot in (("known_good", good_sha, good), ("suspect", suspect_sha, bad))
+        ]
     return {
         "schema_version": SCHEMA_VERSION,
         "runner_version": RUNNER_VERSION,
@@ -178,6 +164,7 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         "execution_mode": "trusted_local_subprocess",
         "environment": {"python": platform.python_version(), "platform": platform.system(), "machine": platform.machine()},
         "known_good_commit": good_sha,
+        "input_manifests": {"known_good": good.manifest, "suspect": bad.manifest},
         "suspect_commit": suspect_sha,
         "witness": {"name": witness_path.name, "sha256": hashlib.sha256(witness).hexdigest(), "test_id": test_id},
         "repeats": repeats,

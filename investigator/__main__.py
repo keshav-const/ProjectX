@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 
 from .engine import investigate
 
@@ -31,7 +32,7 @@ def main(argv=None) -> int:
         with args.output.open("x", encoding="utf-8") as output:
             json.dump(report, output, indent=2)
             output.write("\n")
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
         print(f"Investigation could not start or save: {exc}", file=sys.stderr)
         return 2
     print(f"{report['verdict']}: {args.output}")
