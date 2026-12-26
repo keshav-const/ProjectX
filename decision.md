@@ -143,3 +143,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** No tsconfig path aliases, JSX, enum transforms, type checking or npm install. Use native ESM-compatible `.mts`/`.ts` files and standard-library imports. No assertion in module setup can be classified as a reproduction. A trusted witness must await its asynchronous work, use assertions and not simply return a boolean. This is not yet an isolated Node runtime.
 
 **Validation:** Actual two-commit TypeScript test with async witness, unselected function, setup failure, top-level assertion and invalid selector; report tests for v1.0/v1.1 compatibility and manifest/runtime validation; TypeScript check and focused lint.
+
+## ADR-012 — Immutable, deny-by-default Docker/runsc policy
+
+**Status:** Accepted for experimental candidate · policy and unit tests implemented; live enforcement not verified
+
+**Context:** A general Docker wrapper with user-provided arguments, mutable images or fallback to runc undermines the isolation boundary.
+
+**Decision:** Require an operator-provisioned local SHA-256 image ID, Linux daemon with registered runsc and resource capability flags, no image-declared volumes, and a fixed creator profile. No shell, user-selected entrypoint, host mounts, forwarded host credentials, devices, runtime fallback or image pulls. Explicit network-none, non-root UID, dropped capabilities, no-new-privileges, read-only root, limited tmpfs/shared memory, one CPU, 512 MiB memory and swap ceiling, 64 PIDs, file descriptor/core limits, no daemon log file and no restart policy. Assign random container names and a reconciliation label. The policy reports `experimental_unverified` rather than claiming a security guarantee.
+
+**Alternatives:** Docker tags drift; repository Dockerfiles and arbitrary arguments are code/config execution; Docker's default runtime shares the host kernel; unbounded logs exhaust disk. Provisioning a known image out of band is simpler than building from repository dependencies. Provider API and real daemon validation remain separate from policy construction.
+
+**Consequences:** Only controlled Python images with the expected Python executable are accepted initially. This requires a correctly configured dedicated daemon; registering a runtime name alone does not prove what it runs. Guest environment refers only to the trusted image and fixed explicit values, so the image itself must contain no secrets. Resource settings require a real worker test.
+
+**Validation:** Unit tests reject mutable/invalid image references, missing daemon limits and runsc, mismatched images and image volumes, unsafe selectors/names; inspect fixed flags. See [security gates](docs/execution-security.md).
