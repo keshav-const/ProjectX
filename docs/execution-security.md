@@ -25,13 +25,13 @@ A valid-looking result from malicious guest code is **not** a cryptographic proo
 
 References for the candidate profile: [gVisor security model](https://gvisor.dev/docs/architecture_guide/security/), [gVisor overview](https://gvisor.dev/docs/), [Docker resource constraints](https://docs.docker.com/engine/containers/resource_constraints/), [Docker run flags](https://docs.docker.com/reference/cli/docker/container/run/), [none network driver](https://docs.docker.com/engine/network/drivers/none/).
 
-## Candidate transport (implemented, not live-validated)
+## Candidate transport (implemented; live synthetic validation recorded)
 
 `investigator/sandbox_policy.py` defines the fixed profile. `investigator/sandbox.py` verifies the local daemon and immutable image, stages bounded input over stdin, starts one named container, checks process state, parses the guest envelope and verifies removal using the labeled inventory. `sandbox_guest.py` is fixed controller code executed only within the candidate guest. The controller never runs the witness on the host if this route fails.
 
 The operator must provide a trusted Python 3.12+ Linux image with `/usr/local/bin/python`, no declared volumes and no embedded credentials. The separate Node candidate profile additionally requires `/usr/local/bin/node` at version 24.12 or newer. The ID is a locally available immutable Docker image ID, not a tag or remote registry reference. The image is never automatically downloaded. The Docker daemon is trusted, must be dedicated to these jobs, and reachable via `unix:///var/run/docker.sock`. A missing runtime or unsupported resource capability fails preflight. No production deployment yet.
 
-If cleanup cannot be verified, stop using that worker. Investigate the daemon and reconcile containers labeled `io.projectx.ephemeral=investigation` before reuse. A stopped container can remain after a controller crash or ambiguous daemon startup, so a production worker needs a durable inventory/reconciler independent of the controller.
+If cleanup cannot be verified, stop using that worker. The durable pending journal and independent operator reconciliation described below prevent silently proceeding after ambiguous creation or controller exit. The operator must establish daemon quiescence before applying recovery.
 
 ## Work breakdown
 
@@ -57,7 +57,7 @@ python -m investigator.demo --sandbox-image-id "$PROJECTX_LIVE_SANDBOX_IMAGE_ID"
 
 The included suite checks real two-commit differential evidence, a random synthetic host sentinel and environment variable, socket absence, UID, network interfaces, file descriptor limits, root write denial, bounded stdout and timeouts. Every execution checks cleanup. It is skipped unless explicitly configured. Record observed results, worker OS/runtime versions and image provenance; a failure is a blocker, not an invitation to disable isolation.
 
-**Additional mandatory gates, not yet implemented/verified as live probes:** independently measure CPU, memory/swap, process count, writable storage and controlled external egress on a dedicated test worker; investigate actual runtime configuration and all exits including cancellation, daemon restart and controller crash, with a separate reconciliation mechanism; verify image provenance and review sandbox escape surface. Do not run destructive stress tests on an application host. An isolated Node image and offline dependency resolver require their own ADR and acceptance checks. No claim of multi-tenant security, forensic evidence authenticity or production readiness.
+**Remaining security acceptance gates:** verify release image provenance, independently review the sandbox escape surface and evidence authenticity, establish production resource benchmarks and a deployment-specific threat model. The measured resource controls, isolated Node and narrow offline dependencies are covered by synthetic live probes (see [validation checkpoint](phase2-validation.md)); the stopped-orphan controller exit and planned daemon restart probe passed separately. Do not run destructive stress tests on an application host. No claim of multi-tenant security, forensic evidence authenticity or production readiness.
 
 If a job aborts with quarantine error, stop scheduling. Inspect the dedicated daemon's labeled inventory and reconcile only known ProjectX disposable jobs under operator control. Never delete unrelated containers. A live-probe pass does not automatically change `experimental_unverified`. Approval requires a documented review of *all* gates.
 
@@ -65,7 +65,7 @@ If a job aborts with quarantine error, stop scheduling. Inspect the dedicated da
 
 `infra/runsc/Dockerfile` copies only the Node binary from the operator-resolved Node base into the compatible Python Bookworm base. Both base image references should be immutable registry digests. The build verifies both executables; the run profile must receive the resulting *local image ID*. No repository source, credentials or npm installs enter the image. `infra/runsc/provision-ci.sh` is explicitly limited to a GitHub-hosted disposable ProjectX feature-branch job, logs both upstream digests and the resulting image ID, and installs the signed gVisor distribution on that VM only. It refuses to modify other environments.
 
-A real isolated Node differential probe joins the Python live tests. Do not report passed containment until the dedicated worker actually runs them.
+The real isolated Node differential and verified offline package fixture have passed on the dedicated worker. See [validation checkpoint](phase2-validation.md) for observed results; this does not establish general containment.
 
 ### Measured resource and egress probes
 
@@ -83,4 +83,4 @@ python -m investigator.reconcile --state-dir ~/.projectx/runsc-worker
 python -m investigator.reconcile --state-dir ~/.projectx/runsc-worker --apply --confirm-daemon-quiescent
 ```
 
-The first command does not remove anything. The second verifies the daemon identity, matches only the journaled labeled container, removes by full ID, checks its absence, and then clears the durable intent. Never run broad label-based deletion. Changed daemon identity, conflicting container identity or invalid state requires investigation; do not manually discard the record merely to get another job running. This protocol assumes a trusted local daemon and private operator-owned persistent filesystem, not multiple independently configured schedulers.
+The first command does not remove anything. The second verifies the daemon identity, matches only the journaled labeled container, removes by full ID, checks its absence, and then clears the durable intent. Never run broad label-based deletion. Changed daemon identity, conflicting container identity or invalid state requires investigation; do not manually discard the record merely to get another job running. This protocol assumes a trusted local daemon and private operator-owned persistent filesystem, not multiple independently configured schedulers. The real disposable CI probe verified a stopped orphan after controller exit and a planned Docker service restart, exact reconciliation, clean inventory and a subsequent successful witness. It does not prove behavior after active-container daemon crash or host power loss.

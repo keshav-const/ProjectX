@@ -16,11 +16,12 @@ See [execution security and incremental delivery](execution-security.md) for dep
 - [x] Select and document experimental gVisor candidate; enforce immutable local image ID and fixed command policy.
 - [x] Implement stdin transport, daemon preflight, explicit container cleanup, result validation and candidate evidence labels; mocked lifecycle tests.
 - [x] Add reproducible demos and opt-in initial live-worker probe suite.
-- [ ] Run real dedicated Linux runsc probes; verify CPU, memory/swap, PID, writable disk, controlled egress, cancellation, cleanup and crash reconciliation. Do not infer live enforcement from mocks.
-- [ ] Evaluate isolated Node adapter and offline dependency provisioning with separate lockfile policy.
+- [x] Run real dedicated Linux runsc probes; verify CPU, memory/swap, PID, writable disk, controlled egress, cancellation and cleanup. Do not infer live enforcement from mocks.
+- [x] Validate durable controller interruption and planned daemon restart reconciliation for a stopped orphan on a dedicated worker.
+- [x] Isolated Node adapter and narrow verified offline npm package-lock provisioning, tested on the dedicated worker.
 - [ ] Approve immutable worker/image provenance, security review, resource benchmarks and artifact authenticity before untrusted execution or hosted endpoints.
 
-Phase 2 implementation is available on the feature branch. Security acceptance remains blocked on independent live validation. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
+Phase 2 implementation is available on the feature branch. Dedicated synthetic live validation has demonstrated specific controls. Security acceptance remains blocked on independent review, release provenance and hosted-use gates. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
 
 ## Milestone 3 — Investigation service and repository intelligence
 

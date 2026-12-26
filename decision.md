@@ -311,3 +311,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** A mock daemon restart cannot establish real inventory behavior. Abruptly killing a shared or production daemon is unacceptable. A planned service restart with a stopped fixture gives narrow, repeatable evidence without claiming active job or power-loss recovery.
 
 **Consequences:** The live check validates a controller process exit and a planned daemon restart for a stopped orphan, not abrupt host power loss, arbitrary concurrent jobs, or active-container daemon crash semantics. If restart changes identity or leaves uncertainty, quarantine is the correct result. Run logs must confirm success.
+
+## ADR-024 — Record actual validation without promoting the security label
+
+**Status:** Synthetic Phase 2 implementation gates passed; hosted or untrusted execution remains unapproved.
+
+**Context:** A real worker passed the complete opt-in suite, including its stopped-orphan service restart probe. Passing these bounded cases is useful evidence, but not an exhaustive isolation/security assessment.
+
+**Decision:** Record immutable image IDs, run URLs, exact measured cgroup values, test counts, and recovery outcomes in the validation checkpoint; mark implemented synthetic gates complete in the roadmap. Retain the experimental report profile and explicit trust requirement. No public endpoint, automatic model execution or production deployment is added.
+
+**Alternatives:** Promoting the label immediately would conflate a reproducible synthetic audit with independent containment assurance; leaving all implemented gates unchecked would conceal actual measured progress.
+
+**Consequences:** Future releases need independent security review, approved and verifiable release provenance, appropriate resource/availability benchmarks, trusted artifact attestation and deployment-specific controls before arbitrary untrusted workloads or shared infrastructure. The observed restart is a planned service restart with a stopped orphan, not a power-loss or active-job crash certification.
+
+**Validation:** GitHub run [51964172714](https://github.com/keshav-const/ProjectX/actions/runs/51964172714) succeeded, all 11 actual probes passed in 17.887 seconds and the final labeled inventory check passed. Local discovery: 56 passed, 11 explicitly skipped live cases; Node 16/16, typecheck, focused ESLint and production build passed. Previous unrelated full-lint debt remains documented.
