@@ -19,7 +19,7 @@ from typing import Callable, Literal
 from . import RUNNER_VERSION, SCHEMA_VERSION
 from .process import run_bounded
 from .snapshot import Snapshot, build_snapshot
-from .runtime import Runtime, local_runtime
+from .runtime import Runtime, local_runtime, validate_selector
 from .sandbox import DockerRunsc
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
@@ -149,11 +149,10 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         raise ValueError("The local runner currently supports POSIX (Linux/macOS) only.")
     if not 2 <= repeats <= 5 or not 0.1 <= timeout <= 120:
         raise ValueError("Repeats must be 2–5 and timeout must be 0.1–120 seconds")
-    if sandbox_image_id is not None and runtime_name != "python-unittest":
-        raise ValueError("Experimental sandbox currently supports Python unittest only")
-    provider = DockerRunsc(sandbox_image_id) if sandbox_image_id is not None else None
-    runtime = local_runtime(runtime_name)
-    runtime.validate(test_id)
+    validate_selector(runtime_name, test_id)
+    provider = DockerRunsc(sandbox_image_id, runtime_name) if sandbox_image_id is not None else None
+    # Candidate execution must never depend on a host language interpreter.
+    runtime = local_runtime(runtime_name) if provider is None else None
     repo = repo.resolve(strict=True)
     with witness_path.open("rb") as source:
         witness = source.read(MAX_WITNESS_BYTES + 1)
@@ -194,7 +193,7 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
     return {
         "schema_version": SCHEMA_VERSION,
         "runner_version": RUNNER_VERSION,
-        "runtime": {"name": runtime.name, "version": runtime_version},
+        "runtime": {"name": runtime_name, "version": runtime_version},
         **({"sandbox": provider.policy.metadata()} if provider is not None else {}),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "execution_mode": mode,

@@ -18,6 +18,7 @@ import uuid
 from .process import ProcessOutcome, run_bounded
 from .sandbox_policy import LABEL, SandboxPolicy
 from .snapshot import Snapshot
+from .runtime import valid_version
 
 HERE = Path(__file__).resolve().parent
 CLIENT_LIMIT = 256 * 1024
@@ -41,7 +42,12 @@ class GuestResult:
     runtime_version: str | None = None
 
 
-def make_payload(snapshot: Snapshot, witness: bytes, target: BinaryIO) -> None:
+def make_payload(snapshot: Snapshot, witness: bytes, target: BinaryIO, runtime_name: str = "python-unittest") -> None:
+    profiles = {"python-unittest": ("witness.py", "harness.py"),
+                "node-typescript": ("witness.mts", "harness-node.mjs")}
+    if runtime_name not in profiles:
+        raise ValueError("Unsupported sandbox runtime")
+    witness_name, harness_name = profiles[runtime_name]
     if not witness or len(witness) > 256 * 1024:
         raise ValueError("Invalid witness byte length")
     # Deterministic names and metadata; no repo paths, usernames, credentials,
@@ -52,7 +58,7 @@ def make_payload(snapshot: Snapshot, witness: bytes, target: BinaryIO) -> None:
             member.mode = 0o600
             member.size = snapshot.manifest["archive_bytes"]
             archive.addfile(member, source)
-        for name, data in (("witness.py", witness), ("harness.py", (HERE / "harness.py").read_bytes()),
+        for name, data in ((witness_name, witness), (harness_name, (HERE / harness_name).read_bytes()),
                            ("process.py", (HERE / "process.py").read_bytes())):
             member = tarfile.TarInfo(name)
             member.mode, member.size = 0o600, len(data)
@@ -60,15 +66,14 @@ def make_payload(snapshot: Snapshot, witness: bytes, target: BinaryIO) -> None:
     target.seek(0)
 
 
-def parse_guest(output: str) -> GuestResult:
+def parse_guest(output: str, runtime_name: str = "python-unittest") -> GuestResult:
     try:
         payload = json.loads(output)
         status = payload["status"]
         signature = payload["failure_signature"]
         version = payload["runtime_version"]
         if (status not in ("pass", "assertion_failed", "error", "timeout")
-                or not isinstance(version, str) or not re.fullmatch(r"3\.\d+\.\d+", version)
-                or int(version.split(".")[1]) < 12
+                or not (valid_version(runtime_name, version) or (version is None and status == "error"))
                 or (status == "assertion_failed" and not re.fullmatch(r"[0-9a-f]{64}", signature or ""))
                 or (status != "assertion_failed" and signature is not None)):
             raise ValueError("Invalid structured result")
@@ -83,8 +88,8 @@ def parse_guest(output: str) -> GuestResult:
 class DockerRunsc:
     """Local dedicated Linux daemon only. Injectable runner for unit tests."""
 
-    def __init__(self, image_id: str, *, _runner=run_bounded, _docker: str | None = None):
-        self.policy = SandboxPolicy(image_id)
+    def __init__(self, image_id: str, runtime_name: str = "python-unittest", *, _runner=run_bounded, _docker: str | None = None):
+        self.policy = SandboxPolicy(image_id, runtime_name)
         if platform.system() != "Linux":
             raise SandboxError("Dedicated Linux Docker worker required")
         docker = _docker or shutil.which("docker")
@@ -144,7 +149,7 @@ class DockerRunsc:
             # Check availability before sending any repository/witness bytes.
             self._preflight(root)
             with tempfile.TemporaryFile() as payload:
-                make_payload(snapshot, witness, payload)
+                make_payload(snapshot, witness, payload, self.policy.runtime_name)
                 try:
                     created = self._call(root, create)
                     if created.reason != "completed" or created.returncode != 0 or not re.fullmatch(r"[0-9a-f]{64}", created.stdout.strip()):
@@ -158,6 +163,6 @@ class DockerRunsc:
                     state = self._json(root, ["container", "inspect", "--format", "{{json .State}}", name])
                     if state.get("Running") is not False or state.get("ExitCode") != 0 or state.get("OOMKilled") is not False:
                         return GuestResult("error", detail="Sandbox did not exit cleanly")
-                    return parse_guest(outcome.stdout)
+                    return parse_guest(outcome.stdout, self.policy.runtime_name)
                 finally:
                     self._cleanup(root, name)

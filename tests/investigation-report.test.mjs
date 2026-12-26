@@ -86,3 +86,14 @@ test("rejects a candidate with inconsistent guest runtime evidence", () => {
   value.observations[1].runtime_version = "3.13.0";
   assert.throws(() => parseInvestigationReport(value), /inconsistent runtime/);
 });
+
+test("accepts Node candidate reports only with the matched Node profile and version", () => {
+  const value = candidate();
+  value.runtime = { name: "node-typescript", version: "v24.24.0" };
+  value.witness.test_id = "test_duplicate";
+  value.sandbox.profile = "docker-runsc-offline-node-v1";
+  value.observations = value.observations.map(o => ({ ...o, runtime_version: "v24.24.0" }));
+  assert.equal(parseInvestigationReport(value).runtime.name, "node-typescript");
+  value.sandbox.profile = "docker-runsc-offline-python-v1";
+  assert.throws(() => parseInvestigationReport(value), /malformed/);
+});

@@ -19,7 +19,7 @@ def main(argv=None) -> int:
     parser.add_argument("--witness", type=Path, required=True, help="Trusted standalone witness file")
     parser.add_argument("--test-id", required=True, help="Class.test_method (Python) or test_function (Node)")
     parser.add_argument("--runtime", choices=["python-unittest", "node-typescript"], default="python-unittest")
-    parser.add_argument("--sandbox-image-id", help="Experimental, unvalidated Docker/runsc Python candidate; trusted fixtures only, immutable local sha256 ID")
+    parser.add_argument("--sandbox-image-id", help="Experimental, unvalidated Docker/runsc runtime candidate; trusted fixtures only, immutable local sha256 ID")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=15)
     parser.add_argument("--output", type=Path, required=True, help="New JSON report path (will not overwrite)")

@@ -128,3 +128,14 @@ class SandboxTests(unittest.TestCase):
                       json.dumps({**GUEST, "stdout": "x" * 12001})):
             with self.subTest(value=value[:80]):
                 self.assertEqual(parse_guest(value), GuestResult("error", detail="Missing or malformed guest result"))
+
+    def test_node_payload_and_guest_version_are_runtime_specific(self):
+        target = io.BytesIO()
+        make_payload(self.snapshot, b"export function test_case() {}", target, "node-typescript")
+        with tarfile.open(fileobj=target) as archive:
+            self.assertEqual(set(archive.getnames()), {"source.tar", "witness.mts", "harness-node.mjs", "process.py"})
+        node = {**GUEST, "runtime_version": "v24.24.0"}
+        self.assertEqual(parse_guest(json.dumps(node), "node-typescript").status, "pass")
+        self.assertEqual(parse_guest(json.dumps(node), "python-unittest").status, "error")
+        self.assertEqual(parse_guest(json.dumps({**node, "runtime_version": "v23.5.0"}), "node-typescript").status, "error")
+        self.assertEqual(parse_guest(json.dumps({**node, "status": "error", "runtime_version": None}), "node-typescript").status, "error")

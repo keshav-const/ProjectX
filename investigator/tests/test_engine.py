@@ -162,11 +162,23 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(provider.execute.call_count, 1)
             local.assert_not_called()
 
-    def test_candidate_rejects_node_before_provider_creation(self):
-        with patch("investigator.engine.DockerRunsc") as constructor:
-            with self.assertRaisesRegex(ValueError, "Python unittest only"):
-                self.run_case(self.bad, runtime_name="node-typescript", sandbox_image_id="sha256:" + "a" * 64)
-            constructor.assert_not_called()
+    def test_candidate_node_never_probes_or_runs_host_node(self):
+        image = "sha256:" + "a" * 64
+        witness = self.witness.with_suffix(".mts")
+        witness.write_text("export function test_case() {}")
+        with patch("investigator.engine.DockerRunsc") as constructor, patch("investigator.engine.local_runtime") as local_runtime:
+            provider = constructor.return_value
+            provider.policy = SandboxPolicy(image, "node-typescript")
+            passed = GuestResult("pass", runtime_version="v24.24.0")
+            failed = GuestResult("assertion_failed", "b" * 64, runtime_version="v24.24.0")
+            provider.execute.side_effect = [passed, failed, passed, failed]
+            report = investigate(self.repo, self.good, self.bad, witness, "test_case",
+                                 trust_local_code=True, runtime_name="node-typescript", sandbox_image_id=image)
+            constructor.assert_called_once_with(image, "node-typescript")
+            local_runtime.assert_not_called()
+            self.assertEqual(report["verdict"], "reproduced")
+            self.assertEqual(report["runtime"], {"name": "node-typescript", "version": "v24.24.0"})
+            self.assertEqual(report["sandbox"]["profile"], "docker-runsc-offline-node-v1")
 
     def test_cli_writes_report_and_refuses_overwrite(self):
         report_path = Path(self.temp.name) / "report.json"

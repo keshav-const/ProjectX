@@ -27,7 +27,7 @@ export interface InvestigationReport {
   input_manifests?: { known_good: SnapshotManifest; suspect: SnapshotManifest };
   execution_mode: "trusted_local_subprocess" | "experimental_docker_runsc";
   sandbox?: {
-    profile: "docker-runsc-offline-python-v1";
+    profile: "docker-runsc-offline-python-v1" | "docker-runsc-offline-node-v1";
     image_id: string;
     runtime: "runsc";
     network: "none";
@@ -89,9 +89,11 @@ function validRuntimeAndInputs(input: Record<string, unknown>): boolean {
 function validExecutionMode(input: Record<string, unknown>): boolean {
   if (input.execution_mode === "trusted_local_subprocess") return true;
   if (input.schema_version !== "1.1" || input.execution_mode !== "experimental_docker_runsc" ||
-      !object(input.sandbox) || !object(input.runtime) || input.runtime.name !== "python-unittest") return false;
+      !object(input.sandbox) || !object(input.runtime)) return false;
   const sandbox = input.sandbox;
-  return sandbox.profile === "docker-runsc-offline-python-v1" && matches(sandbox.image_id, /^sha256:[a-f0-9]{64}$/) &&
+  const profile = input.runtime.name === "python-unittest" ? "docker-runsc-offline-python-v1" :
+    input.runtime.name === "node-typescript" ? "docker-runsc-offline-node-v1" : null;
+  return profile !== null && sandbox.profile === profile && matches(sandbox.image_id, /^sha256:[a-f0-9]{64}$/) &&
     sandbox.runtime === "runsc" && sandbox.network === "none" && sandbox.validation === "experimental_unverified" &&
     sandbox.memory_mib === 512 && sandbox.cpus === 1 && sandbox.pids === 64 &&
     sandbox.work_tmpfs_mib === 160 && sandbox.tmp_tmpfs_mib === 16 && sandbox.shm_mib === 8;
@@ -137,7 +139,7 @@ export function parseInvestigationReport(input: unknown): InvestigationReport {
     }
     if (input.execution_mode === "experimental_docker_runsc" &&
         ((observation.status === "pass" || observation.status === "assertion_failed") &&
-          (!object(input.runtime) || !matches(observation.runtime_version, /^3\.\d+\.\d+$/) ||
+          (!object(input.runtime) || !matches(observation.runtime_version, input.runtime.name === "node-typescript" ? /^v\d+\.\d+\.\d+$/ : /^3\.\d+\.\d+$/) ||
             observation.runtime_version !== input.runtime.version))) {
       throw new Error("Candidate observation has inconsistent runtime evidence.");
     }

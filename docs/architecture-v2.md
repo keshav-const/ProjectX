@@ -53,13 +53,13 @@ This is a narrow differential observation. It does not establish the exact offen
 
 ### Security and deployment boundaries
 
-Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. Experimental Python Docker/runsc selection is available only for explicitly trusted inputs on a dedicated worker; live containment is not verified and no fallback is allowed. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
+Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. Experimental Python and Node Docker/runsc selection is available only for explicitly trusted inputs on a dedicated worker; live containment is not verified and no fallback is allowed. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
 
 Existing review still sends repository code to the model provider with the existing authorization and privacy model. Do not grant new permissions for the V2 local viewer. Future hosted execution requires its own isolation policy, no host mounts, scoped credentials, signed artifacts, SSRF/egress controls, rate/tenant limits, quotas, cancellation, and a threat model covering dependency scripts and repository prompt injection. Secrets must never be handed to the model or sandbox.
 
 ## Experimental isolation path
 
-The candidate transport adds explicit local Docker/runsc preflight, immutable image selection, bounded stdin staging, fixed guest harness and verified cleanup. It accepts only trusted Python fixtures until the live gates pass. Candidate results are labeled experimental in the report viewer. See [execution security](execution-security.md) and [observed validation results](phase2-validation.md).
+The candidate transport adds explicit local Docker/runsc preflight, immutable image selection, bounded stdin staging, fixed guest harness and verified cleanup. It accepts only trusted Python/TypeScript fixtures until the live gates pass. The Node profile checks the actual guest version without a host Node probe. Candidate results are labeled experimental in the report viewer. See [execution security](execution-security.md) and [observed validation results](phase2-validation.md).
 
 ## Target architecture (not yet implemented)
 

@@ -1,64 +1,82 @@
 """Fixed Python bootstrap transported as code, invoked ONLY inside candidate guest.
 
-Input is an operator-built tar stream with four fixed regular-file members.
+The controller selects a fixed runtime profile and four regular-file members.
 Guest output is unauthenticated observation data, never a security attestation.
 """
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import sys
 import tarfile
 
 MAX_SOURCE = 64 * 1024 * 1024
-LIMITS = {"source.tar": MAX_SOURCE, "witness.py": 256 * 1024, "harness.py": 64 * 1024, "process.py": 64 * 1024}
+PROFILES = {"python-unittest": ("witness.py", "harness.py"),
+            "node-typescript": ("witness.mts", "harness-node.mjs")}
 
 
-def receive_payload(root):
+def receive_payload(root, stream, runtime_name):
+    witness_name, harness_name = PROFILES[runtime_name]
+    limits = {"source.tar": MAX_SOURCE, witness_name: 256 * 1024,
+              harness_name: 64 * 1024, "process.py": 64 * 1024}
     seen = set()
-    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
+    with tarfile.open(fileobj=stream, mode="r|") as archive:
         for member in archive:
-            if member.name not in LIMITS or member.name in seen or not member.isfile() or member.issparse():
+            if member.name not in limits or member.name in seen or not member.isfile() or member.issparse():
                 raise ValueError("Invalid input member")
-            if not 0 <= member.size <= LIMITS[member.name]:
+            if not 0 <= member.size <= limits[member.name]:
                 raise ValueError("Input member exceeds budget")
             seen.add(member.name)
             with archive.extractfile(member) as source, (root / member.name).open("xb") as target:
                 shutil.copyfileobj(source, target, length=65536)
-    if seen != set(LIMITS):
+    if seen != set(limits):
         raise ValueError("Missing input member")
 
 
-def main():
-    # The controller uses a read-only root and bounded /work tmpfs. All guest
-    # writes must stay there or in bounded /tmp. No host files are mounted.
-    root = Path("/work")
+def run_guest(root, stream, runtime_name, test_id, timeout, node_executable="/usr/local/bin/node"):
+    # Production always supplies /work and the fixed interpreter path. The
+    # parameterized function lets local tests exercise only synthetic fixtures.
     response = {"status": "error", "failure_signature": None, "detail": "",
-                "stdout": "", "stderr": "", "runtime_version": platform.python_version()}
+                "stdout": "", "stderr": "", "runtime_version": None}
     try:
         if sys.version_info < (3, 12):
-            raise ValueError("Guest Python 3.12+ required")
-        test_id, timeout_text = sys.argv[1:]
-        timeout = float(timeout_text)
-        inputs = root / "input"
-        checkout = root / "checkout"
-        home = root / "home"
+            raise ValueError("Guest bootstrap Python 3.12+ required")
+        witness_name, harness_name = PROFILES[runtime_name]
+        inputs, checkout, home = root / "input", root / "checkout", root / "home"
         for path in (inputs, checkout, home):
             path.mkdir()
-        receive_payload(inputs)
+        receive_payload(inputs, stream, runtime_name)
         # Source bytes were bounded and validated independently by the controller.
         with tarfile.open(inputs / "source.tar", "r:") as archive:
             archive.extractall(checkout, filter="data")
         sys.path.insert(0, str(inputs))
-        from process import run_bounded
+        try:
+            from process import run_bounded
+        finally:
+            sys.path.pop(0)
+        env = {"PATH": os.defpath, "HOME": str(home), "TMPDIR": "/tmp",
+               "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"}
+        if runtime_name == "python-unittest":
+            response["runtime_version"] = platform.python_version()
+            command_prefix = [sys.executable, "-I"]
+            witness = inputs / witness_name
+        else:
+            # Probe the actual guest binary; the controller's Node version is irrelevant.
+            probe = run_bounded([node_executable, "--version"], cwd=inputs, env=env, timeout=5)
+            match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", probe.stdout.strip())
+            if probe.reason != "completed" or probe.returncode or not match or (int(match[1]), int(match[2])) < (24, 12):
+                raise ValueError("Guest Node 24.12+ required")
+            response["runtime_version"] = probe.stdout.strip()
+            command_prefix = [node_executable]
+            # Same layout as the local adapter: witness imports ./checkout/file.mts.
+            witness = root / witness_name
+            (inputs / witness_name).rename(witness)
         result = root / "result.json"
         outcome = run_bounded(
-            [sys.executable, "-I", str(inputs / "harness.py"), str(checkout),
-             str(inputs / "witness.py"), test_id, str(result)],
-            cwd=checkout, env={"PATH": os.defpath, "HOME": str(home), "TMPDIR": "/tmp",
-                              "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"},
-            timeout=timeout,
+            [*command_prefix, str(inputs / harness_name), str(checkout), str(witness), test_id, str(result)],
+            cwd=checkout, env=env, timeout=timeout,
         )
         response.update(stdout=outcome.stdout, stderr=outcome.stderr)
         if outcome.reason == "timeout":
@@ -79,6 +97,12 @@ def main():
                             detail=str(payload.get("detail", ""))[-12000:])
     except Exception as exc:
         response.update(status="error", failure_signature=None, detail=str(exc)[-12000:])
+    return response
+
+
+def main():
+    runtime_name, test_id, timeout = sys.argv[1:]
+    response = run_guest(Path("/work"), sys.stdin.buffer, runtime_name, test_id, float(timeout))
     print(json.dumps(response, ensure_ascii=False), flush=True)
 
 

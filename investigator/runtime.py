@@ -16,6 +16,23 @@ PYTHON_TEST_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$")
 NODE_TEST_ID = re.compile(r"^test_[A-Za-z0-9_]+$")
 
 
+def validate_selector(name: str, test_id: str) -> None:
+    patterns = {"python-unittest": PYTHON_TEST_ID, "node-typescript": NODE_TEST_ID}
+    if name not in patterns or not isinstance(test_id, str) or not patterns[name].fullmatch(test_id):
+        raise ValueError(f"Invalid {name} test ID; select exactly one witness method or exported function")
+
+
+def valid_version(name: str, version: object) -> bool:
+    if not isinstance(version, str) or len(version) > 64:
+        return False
+    pattern = r"3\.(\d+)\.\d+" if name == "python-unittest" else r"v(\d+)\.(\d+)\.\d+" if name == "node-typescript" else None
+    match = re.fullmatch(pattern, version) if pattern else None
+    if not match:
+        return False
+    # Restrict guest versions to the same supported minimum as the local adapter.
+    return int(match[1]) >= 12 if name == "python-unittest" else (int(match[1]), int(match[2])) >= (24, 12)
+
+
 @dataclass(frozen=True)
 class Runtime:
     name: str
@@ -26,8 +43,7 @@ class Runtime:
     test_pattern: re.Pattern
 
     def validate(self, test_id: str) -> None:
-        if not self.test_pattern.fullmatch(test_id):
-            raise ValueError(f"Invalid {self.name} test ID; select exactly one witness method or exported function")
+        validate_selector(self.name, test_id)
 
     def command(self, checkout: Path, witness: Path, test_id: str, result: Path) -> list[str]:
         self.validate(test_id)

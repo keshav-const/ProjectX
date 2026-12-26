@@ -5,17 +5,22 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from .runtime import validate_selector
+
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 CONTAINER_NAME = re.compile(r"^projectx-investigation-[0-9a-f]{32}$")
-PROFILE_ID = "docker-runsc-offline-python-v1"
+PROFILE_IDS = {"python-unittest": "docker-runsc-offline-python-v1", "node-typescript": "docker-runsc-offline-node-v1"}
 LABEL = "io.projectx.ephemeral=investigation"
 
 
 @dataclass(frozen=True)
 class SandboxPolicy:
     image_id: str
+    runtime_name: str = "python-unittest"
 
     def __post_init__(self):
+        if self.runtime_name not in PROFILE_IDS:
+            raise ValueError("Unsupported sandbox runtime")
         if not isinstance(self.image_id, str) or not IMAGE_ID.fullmatch(self.image_id):
             raise ValueError("Use an operator-provisioned immutable local image ID (sha256:<64 hex>)")
 
@@ -37,8 +42,7 @@ class SandboxPolicy:
     def create_args(self, name: str, guest_code: str, test_id: str, timeout: float) -> list[str]:
         if not CONTAINER_NAME.fullmatch(name):
             raise ValueError("Invalid generated container name")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+", test_id):
-            raise ValueError("Invalid Python witness selector")
+        validate_selector(self.runtime_name, test_id)
         if not 0.1 <= timeout <= 120:
             raise ValueError("Invalid sandbox witness timeout")
         return [
@@ -56,11 +60,11 @@ class SandboxPolicy:
             "--env", "HOME=/work/home", "--env", "TMPDIR=/tmp",
             "--env", "LANG=C.UTF-8", "--env", "PYTHONIOENCODING=utf-8",
             "--interactive", "--entrypoint", "/usr/local/bin/python",
-            self.image_id, "-I", "-c", guest_code, test_id, str(timeout),
+            self.image_id, "-I", "-c", guest_code, self.runtime_name, test_id, str(timeout),
         ]
 
     def metadata(self) -> dict:
-        return {"profile": PROFILE_ID, "image_id": self.image_id, "runtime": "runsc",
+        return {"profile": PROFILE_IDS[self.runtime_name], "image_id": self.image_id, "runtime": "runsc",
                 "network": "none", "memory_mib": 512, "cpus": 1, "pids": 64,
                 "work_tmpfs_mib": 160, "tmp_tmpfs_mib": 16, "shm_mib": 8,
                 "validation": "experimental_unverified"}

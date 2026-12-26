@@ -203,3 +203,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 ### Phase 2 validation checkpoint
 
 The observed results, commit sequence, existing lint debt and remaining security blockers are recorded in [docs/phase2-validation.md](docs/phase2-validation.md). Local tests and production build passed; the live-worker suite was skipped, not passed. ADRs 008–015 do not authorize untrusted or hosted execution.
+
+## ADR-016 — Runtime-specific isolated TypeScript candidate
+
+**Status:** Implemented candidate; dedicated-worker containment not yet validated.
+
+**Context:** Native TypeScript ran only on the host in the earlier Phase 2 changes. A sandbox-selected job must not depend on or invoke a host Node interpreter. Guest version drift and profile mismatch invalidate differential evidence.
+
+**Decision:** Keep the bounded Python controller and guest bootstrap. Add a separate `docker-runsc-offline-node-v1` policy identifier and a fixed profile selection (`python-unittest` or `node-typescript`). Both use the same immutable image requirement and deny-by-default container resource flags. The Node profile stages `witness.mts`, `harness-node.mjs`, source tar and the bounded process helper. Inside the guest only, probe fixed `/usr/local/bin/node`, require Node 24.12+, move the witness beside the extracted checkout, and call the single selected exported function via the native harness. Use the actual guest version in every observation; no host runtime probe, no fallback. Maintain v1.1 backward compatibility but require the reported profile to match the runtime.
+
+**Alternatives:** A separate Node controller duplicates lifecycle and evidence logic; npm/Vitest installation introduces dependency execution and package resolution; transpiling on the host risks running project-controlled build tooling. A single controlled bootstrap isolates execution policy from language-specific test logic.
+
+**Consequences:** The trusted runtime image must contain Python 3.12+ and, for the Node profile, Node 24.12+; no arbitrary Node flags, native addons, transpilation, or implicit downloads. Images and observations remain experimental. Guest bootstrap tests executed only original synthetic fixtures in temporary host directories; they prove the transport/parser semantics, not containment.
+
+**Validation:** 31 focused Python tests passed (including actual synthetic Python and Node bootstrap behavior), 15 Node report/scoring tests passed and TypeScript typecheck passed. Verify the real Node profile on a dedicated runsc worker before using untrusted code.

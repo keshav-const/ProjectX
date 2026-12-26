@@ -14,10 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--runtime", choices=["python-unittest", "node-typescript"], default="python-unittest")
-    parser.add_argument("--sandbox-image-id", help="Experimental dedicated Docker/runsc worker (Python fixture only)")
+    parser.add_argument("--sandbox-image-id", help="Experimental dedicated Docker/runsc worker")
     args = parser.parse_args()
-    if args.sandbox_image_id and args.runtime != "python-unittest":
-        parser.error("Experimental candidate supports Python only")
     if args.output.exists():
         parser.error("Choose a new report path; existing reports are not overwritten")
     with tempfile.TemporaryDirectory(prefix="projectx-demo-") as temp:

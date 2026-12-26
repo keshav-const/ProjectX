@@ -93,3 +93,15 @@ On a dedicated Linux worker with Docker/gVisor and an already provisioned truste
 For example, after an operator provisions and verifies a volume-free image, record the local ID returned by `docker image inspect --format '{{.Id}}' <operator-approved-image>` and use it in the CLI. The runner never pulls images. It requires runsc and declared daemon resource capabilities, starts a disposable container per attempt, transfers the fixed input tar without host mounts, verifies cleanup, and aborts on provider or cleanup failure. No host fallback and no isolated Node adapter yet.
 
 Reports show `experimental_docker_runsc`, profile, image ID and the actual guest Python version. The viewer displays the experimental label; this does not attest to live isolation. See [execution security](execution-security.md) and the release gates before running the candidate.
+
+### Experimental isolated TypeScript
+
+Use the same Node witness syntax as the trusted-local adapter, but add both `--runtime node-typescript` and `--sandbox-image-id sha256:<immutable-local-id>`. The operator-approved image needs `/usr/local/bin/python` (3.12+) and `/usr/local/bin/node` (24.12+). No installed Node is required on the controller. Runtime identity is recorded from the guest, not the controller.
+
+```sh
+python -m investigator.demo --runtime node-typescript \
+  --sandbox-image-id "$PROJECTX_LIVE_SANDBOX_IMAGE_ID" \
+  --output .projectx/candidate-node-demo.json
+```
+
+Candidate only, trusted synthetic fixtures exclusively until live worker validation. A missing/old guest runtime is an error and never executes on the host.

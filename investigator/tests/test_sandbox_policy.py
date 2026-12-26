@@ -43,7 +43,7 @@ class SandboxPolicyTests(unittest.TestCase):
         self.assertIn("no-new-privileges", command)
         for flag in ("--privileged", "--mount", "--volume", "-v", "--pid", "--ipc", "--device", "--env-file"):
             self.assertNotIn(flag, command)
-        self.assertEqual(command[command.index(self.image_id) + 1:], ["-I", "-c", "trusted_guest", "Example.test_case", "2"])
+        self.assertEqual(command[command.index(self.image_id) + 1:], ["-I", "-c", "trusted_guest", "python-unittest", "Example.test_case", "2"])
         self.assertEqual(self.policy.metadata()["validation"], "experimental_unverified")
 
     def test_invalid_caller_values_never_become_flags(self):
@@ -52,3 +52,11 @@ class SandboxPolicyTests(unittest.TestCase):
                                        (self.name, "A.test_b", float("nan"))):
             with self.assertRaises(ValueError):
                 self.policy.create_args(name, "trusted_guest", test_id, timeout)
+
+    def test_node_profile_selects_native_typescript_only(self):
+        policy = SandboxPolicy(self.image_id, "node-typescript")
+        command = policy.create_args(self.name, "trusted_guest", "test_case", 2)
+        self.assertEqual(command[command.index(self.image_id) + 1:], ["-I", "-c", "trusted_guest", "node-typescript", "test_case", "2"])
+        self.assertEqual(policy.metadata()["profile"], "docker-runsc-offline-node-v1")
+        with self.assertRaises(ValueError):
+            policy.create_args(self.name, "trusted_guest", "A.test_case", 2)
