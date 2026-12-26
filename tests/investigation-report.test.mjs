@@ -60,3 +60,29 @@ test("legacy reports do not display unvalidated added runtime metadata", () => {
   value.runtime = { name: "made-up", version: {} };
   assert.equal(parseInvestigationReport(value).runtime, undefined);
 });
+
+function candidate() {
+  const value = v11();
+  value.execution_mode = "experimental_docker_runsc";
+  value.runtime = { name: "python-unittest", version: "3.12.16" };
+  value.witness.test_id = "RegressionTest.test_duplicate";
+  value.sandbox = {
+    profile: "docker-runsc-offline-python-v1", image_id: "sha256:" + "a".repeat(64),
+    runtime: "runsc", network: "none", memory_mib: 512, cpus: 1, pids: 64,
+    work_tmpfs_mib: 160, tmp_tmpfs_mib: 16, shm_mib: 8,
+    validation: "experimental_unverified",
+  };
+  value.observations = value.observations.map((observation) => ({ ...observation, runtime_version: "3.12.16" }));
+  return value;
+}
+test("accepts only explicitly experimental candidate profile", () => {
+  assert.equal(parseInvestigationReport(candidate()).sandbox.validation, "experimental_unverified");
+  const value = candidate();
+  value.sandbox.validation = "verified";
+  assert.throws(() => parseInvestigationReport(value), /malformed/);
+});
+test("rejects a candidate with inconsistent guest runtime evidence", () => {
+  const value = candidate();
+  value.observations[1].runtime_version = "3.13.0";
+  assert.throws(() => parseInvestigationReport(value), /inconsistent runtime/);
+});

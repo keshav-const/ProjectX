@@ -171,3 +171,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Candidate only; no remote daemon, external registry pull, Node guest, dependency installation or hosted route. The bootstrap and guest output are not an independent attestation. A cleanup error must stop investigations on that worker; container labels support manual reconciliation after crashes. The inner witness deadline and bounded outer startup/transfer deadline are distinct. Live enforcement and attach behavior have not been tested in this environment.
 
 **Validation:** Mocked Docker commands check the actual ordered preflight/create/start/inspect/remove/list lifecycle, bounded payload contents, missing Docker/runsc, failed create, timeout/cancellation, OOM, malformed JSON and cleanup failure overriding success. No mocks are presented as live containment tests.
+
+## ADR-014 — Explicit experimental backend selection and evidence labeling
+
+**Status:** Accepted · candidate integrated into the trusted CLI; live verification pending
+
+**Context:** The candidate transport needs to participate in differential investigations rather than exist as an unused utility. A report must not imply validated containment merely because the provider was selected.
+
+**Decision:** Add an optional `--sandbox-image-id` to the existing CLI; require the same explicit trust acknowledgment even in candidate mode until the actual isolation gates pass. Only Python is accepted in this mode; the native TypeScript adapter remains trusted local. For each pinned attempt, call the candidate provider, never host fallback. Report the policy profile, image ID, guest runtime version and explicit `experimental_unverified` status. A guest runtime version mismatch changes the attempt to error (inconclusive). Cleanup/preflight failure aborts the entire investigation rather than continuing on an unsafe worker. The client viewer labels the result as a candidate, verifies its schema, and never marks isolation as validated.
+
+**Alternatives:** Automatically selecting Docker if available is opaque and risks fallback; marking every guest report as secured would overstate evidence; a second standalone CLI duplicates differential logic; an arbitrary backend URL increases the trust and SSRF surface. The chosen optional local image selector is narrow and explicit.
+
+**Consequences:** Known synthetic/trusted fixtures only, no public job API, no Node guest yet. A candidate's valid observation is not proof that the worker security controls were enforced; it is still possible for guest code to lie. Image/runtime provenance and measured isolation tests are separate acceptance gates.
+
+**Validation:** Mocked candidate differential tests cover all four attempts, same-image/version evidence, version drift, cleanup abort and no host fallback; browser report parser rejects unsupported profile and inconsistent guest runtime metadata.

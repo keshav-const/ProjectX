@@ -11,6 +11,7 @@ export interface Observation {
   detail: string;
   stdout: string;
   stderr: string;
+  runtime_version?: string | null;
 }
 export interface SnapshotManifest {
   archive_sha256: string;
@@ -24,7 +25,20 @@ export interface InvestigationReport {
   runner_version: string;
   runtime?: { name: "python-unittest" | "node-typescript"; version: string };
   input_manifests?: { known_good: SnapshotManifest; suspect: SnapshotManifest };
-  execution_mode: "trusted_local_subprocess";
+  execution_mode: "trusted_local_subprocess" | "experimental_docker_runsc";
+  sandbox?: {
+    profile: "docker-runsc-offline-python-v1";
+    image_id: string;
+    runtime: "runsc";
+    network: "none";
+    memory_mib: 512;
+    cpus: 1;
+    pids: 64;
+    work_tmpfs_mib: 160;
+    tmp_tmpfs_mib: 16;
+    shm_mib: 8;
+    validation: "experimental_unverified";
+  };
   generated_at: string;
   known_good_commit: string;
   suspect_commit: string;
@@ -72,6 +86,17 @@ function validRuntimeAndInputs(input: Record<string, unknown>): boolean {
     validManifest(input.input_manifests.suspect);
 }
 
+function validExecutionMode(input: Record<string, unknown>): boolean {
+  if (input.execution_mode === "trusted_local_subprocess") return true;
+  if (input.schema_version !== "1.1" || input.execution_mode !== "experimental_docker_runsc" ||
+      !object(input.sandbox) || !object(input.runtime) || input.runtime.name !== "python-unittest") return false;
+  const sandbox = input.sandbox;
+  return sandbox.profile === "docker-runsc-offline-python-v1" && matches(sandbox.image_id, /^sha256:[a-f0-9]{64}$/) &&
+    sandbox.runtime === "runsc" && sandbox.network === "none" && sandbox.validation === "experimental_unverified" &&
+    sandbox.memory_mib === 512 && sandbox.cpus === 1 && sandbox.pids === 64 &&
+    sandbox.work_tmpfs_mib === 160 && sandbox.tmp_tmpfs_mib === 16 && sandbox.shm_mib === 8;
+}
+
 export function classifyReport(observations: Observation[], repeats: number): Verdict {
   const good = observations.filter((o) => o.role === "known_good");
   const suspect = observations.filter((o) => o.role === "suspect");
@@ -84,7 +109,7 @@ export function classifyReport(observations: Observation[], repeats: number): Ve
 
 export function parseInvestigationReport(input: unknown): InvestigationReport {
   if (!object(input) || (input.schema_version !== "1.0" && input.schema_version !== "1.1") ||
-      input.execution_mode !== "trusted_local_subprocess" || !str(input.runner_version) ||
+      !validExecutionMode(input) || !str(input.runner_version) ||
       !str(input.generated_at) || !Number.isFinite(Date.parse(input.generated_at)) ||
       !matches(input.known_good_commit, SHA) || !matches(input.suspect_commit, SHA) ||
       input.known_good_commit === input.suspect_commit || !int(input.repeats, 2, 5) ||
@@ -110,6 +135,12 @@ export function parseInvestigationReport(input: unknown): InvestigationReport {
         !str(observation.detail, 24000) || !str(observation.stdout, 24000) || !str(observation.stderr, 24000)) {
       throw new Error("Malformed observation in report.");
     }
+    if (input.execution_mode === "experimental_docker_runsc" &&
+        ((observation.status === "pass" || observation.status === "assertion_failed") &&
+          (!object(input.runtime) || !matches(observation.runtime_version, /^3\.\d+\.\d+$/) ||
+            observation.runtime_version !== input.runtime.version))) {
+      throw new Error("Candidate observation has inconsistent runtime evidence.");
+    }
     const key = `${observation.role}:${observation.attempt}`;
     if (seen.has(key)) throw new Error("Duplicate observation in report.");
     seen.add(key);
@@ -119,11 +150,17 @@ export function parseInvestigationReport(input: unknown): InvestigationReport {
     throw new Error("Reported verdict is inconsistent with the observations.");
   }
   if (report.schema_version === "1.0") {
-    const { runtime: _legacyRuntime, input_manifests: _legacyInputs, ...legacy } = report;
+    const { runtime: _legacyRuntime, input_manifests: _legacyInputs, sandbox: _legacySandbox, ...legacy } = report;
     // Phase 1 had no typed runtime/manifest contract; don't display unvalidated additions.
     void _legacyRuntime;
     void _legacyInputs;
+    void _legacySandbox;
     return legacy;
+  }
+  if (report.execution_mode === "trusted_local_subprocess") {
+    const { sandbox: _unusedSandbox, ...local } = report;
+    void _unusedSandbox;
+    return local;
   }
   return report;
 }

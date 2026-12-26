@@ -5,8 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from investigator.engine import Observation, classify, investigate
+from investigator.sandbox import GuestResult, SandboxCleanupError
+from investigator.sandbox_policy import SandboxPolicy
 
 
 class VerdictTests(unittest.TestCase):
@@ -123,6 +126,47 @@ class EngineTests(unittest.TestCase):
     def test_same_commit_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "same commit"):
             self.run_case(self.good)
+
+    def test_candidate_differential_records_profile_without_host_fallback(self):
+        image = "sha256:" + "a" * 64
+        passed = GuestResult("pass", runtime_version="3.12.16")
+        failed = GuestResult("assertion_failed", "b" * 64, runtime_version="3.12.16")
+        with patch("investigator.engine.DockerRunsc") as constructor, patch("investigator.engine._observe") as local:
+            provider = constructor.return_value
+            provider.policy = SandboxPolicy(image)
+            provider.execute.side_effect = [passed, failed, passed, failed]
+            report = self.run_case(self.bad, sandbox_image_id=image)
+            self.assertEqual(report["verdict"], "reproduced")
+            self.assertEqual(report["execution_mode"], "experimental_docker_runsc")
+            self.assertEqual(report["sandbox"]["image_id"], image)
+            self.assertEqual(report["runtime"]["version"], "3.12.16")
+            self.assertEqual(report["sandbox"]["validation"], "experimental_unverified")
+            self.assertEqual(provider.execute.call_count, 4)
+            local.assert_not_called()
+
+    def test_candidate_version_drift_is_inconclusive_and_cleanup_stops_job(self):
+        image = "sha256:" + "a" * 64
+        with patch("investigator.engine.DockerRunsc") as constructor, patch("investigator.engine._observe") as local:
+            provider = constructor.return_value
+            provider.policy = SandboxPolicy(image)
+            passed = GuestResult("pass", runtime_version="3.12.16")
+            failed = GuestResult("assertion_failed", "b" * 64, runtime_version="3.13.1")
+            provider.execute.side_effect = [passed, failed, passed, failed]
+            report = self.run_case(self.bad, sandbox_image_id=image)
+            self.assertEqual(report["verdict"], "inconclusive")
+            self.assertEqual(report["observations"][1]["status"], "error")
+            provider.execute.reset_mock()
+            provider.execute.side_effect = SandboxCleanupError("quarantine")
+            with self.assertRaises(SandboxCleanupError):
+                self.run_case(self.bad, sandbox_image_id=image)
+            self.assertEqual(provider.execute.call_count, 1)
+            local.assert_not_called()
+
+    def test_candidate_rejects_node_before_provider_creation(self):
+        with patch("investigator.engine.DockerRunsc") as constructor:
+            with self.assertRaisesRegex(ValueError, "Python unittest only"):
+                self.run_case(self.bad, runtime_name="node-typescript", sandbox_image_id="sha256:" + "a" * 64)
+            constructor.assert_not_called()
 
     def test_cli_writes_report_and_refuses_overwrite(self):
         report_path = Path(self.temp.name) / "report.json"

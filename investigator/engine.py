@@ -20,6 +20,7 @@ from . import RUNNER_VERSION, SCHEMA_VERSION
 from .process import run_bounded
 from .snapshot import Snapshot, build_snapshot
 from .runtime import Runtime, local_runtime
+from .sandbox import DockerRunsc
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
 Verdict = Literal["reproduced", "not_reproduced", "inconclusive"]
@@ -38,6 +39,7 @@ class Observation:
     detail: str = ""
     stdout: str = ""
     stderr: str = ""
+    runtime_version: str | None = None
 
 
 def classify(observations: list[Observation], repeats: int) -> Verdict:
@@ -127,15 +129,29 @@ def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: byt
         return observation("error", detail=str(exc)[-MAX_OUTPUT_BYTES:])
 
 
+def _observe_candidate(provider: DockerRunsc, snapshot: Snapshot, sha: str, role: str, attempt: int,
+                       witness: bytes, test_id: str, timeout: float,
+                       cancelled: Callable[[], bool] | None) -> Observation:
+    started = time.monotonic()
+    # Preflight/daemon/cleanup failures propagate. Never retry using the host.
+    result = provider.execute(snapshot, witness, test_id, timeout, cancelled)
+    return Observation(role, sha, attempt, result.status, round((time.monotonic() - started) * 1000),
+                       result.failure_signature, result.detail, result.stdout, result.stderr,
+                       result.runtime_version)
+
+
 def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 test_id: str, *, repeats: int = 2, timeout: float = 15,
-                trust_local_code: bool = False, runtime_name: str = "python-unittest", cancelled: Callable[[], bool] | None = None) -> dict:
+                trust_local_code: bool = False, runtime_name: str = "python-unittest", sandbox_image_id: str | None = None, cancelled: Callable[[], bool] | None = None) -> dict:
     if not trust_local_code:
         raise ValueError("Explicit trust is required for local code execution. Do not use untrusted repositories or witnesses.")
     if os.name != "posix":
         raise ValueError("The local runner currently supports POSIX (Linux/macOS) only.")
     if not 2 <= repeats <= 5 or not 0.1 <= timeout <= 120:
         raise ValueError("Repeats must be 2–5 and timeout must be 0.1–120 seconds")
+    if sandbox_image_id is not None and runtime_name != "python-unittest":
+        raise ValueError("Experimental sandbox currently supports Python unittest only")
+    provider = DockerRunsc(sandbox_image_id) if sandbox_image_id is not None else None
     runtime = local_runtime(runtime_name)
     runtime.validate(test_id)
     repo = repo.resolve(strict=True)
@@ -150,17 +166,38 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         root = Path(directory)
         good = build_snapshot(repo, good_sha, root / "good.tar")
         bad = build_snapshot(repo, suspect_sha, root / "suspect.tar")
-        observations = [
-            _observe(snapshot, sha, role, attempt, witness, test_id, timeout, runtime, cancelled)
-            for attempt in range(1, repeats + 1)
-            for role, sha, snapshot in (("known_good", good_sha, good), ("suspect", suspect_sha, bad))
-        ]
+        observations = []
+        guest_version = None
+        for attempt in range(1, repeats + 1):
+            for role, sha, snapshot in (("known_good", good_sha, good), ("suspect", suspect_sha, bad)):
+                if provider is None:
+                    observation = _observe(snapshot, sha, role, attempt, witness, test_id, timeout, runtime, cancelled)
+                else:
+                    observation = _observe_candidate(provider, snapshot, sha, role, attempt, witness, test_id, timeout, cancelled)
+                    if observation.runtime_version is not None:
+                        if guest_version is None:
+                            guest_version = observation.runtime_version
+                        elif guest_version != observation.runtime_version:
+                            observation = Observation(
+                                role, sha, attempt, "error", observation.duration_ms,
+                                detail="Guest runtime version changed across attempts", stdout=observation.stdout,
+                                stderr=observation.stderr, runtime_version=observation.runtime_version,
+                            )
+                observations.append(observation)
+    runtime_version = runtime.version if provider is None else guest_version or "unavailable"
+    mode = "trusted_local_subprocess" if provider is None else "experimental_docker_runsc"
+    limitations = [
+        "Trusted local execution only; no OS or network sandbox." if provider is None else
+        "Experimental candidate profile; live isolation enforcement has not been independently validated. Run only trusted fixtures.",
+        "A single differential witness demonstrates only the tested behavior, not the absence of other defects.",
+    ]
     return {
         "schema_version": SCHEMA_VERSION,
         "runner_version": RUNNER_VERSION,
-        "runtime": {"name": runtime.name, "version": runtime.version},
+        "runtime": {"name": runtime.name, "version": runtime_version},
+        **({"sandbox": provider.policy.metadata()} if provider is not None else {}),
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "execution_mode": "trusted_local_subprocess",
+        "execution_mode": mode,
         "environment": {"python": platform.python_version(), "platform": platform.system(), "machine": platform.machine()},
         "known_good_commit": good_sha,
         "input_manifests": {"known_good": good.manifest, "suspect": bad.manifest},
@@ -170,5 +207,5 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         "timeout_seconds": timeout,
         "verdict": classify(observations, repeats),
         "observations": [asdict(o) for o in observations],
-        "limitations": ["Trusted local execution only; no OS or network sandbox.", "A single differential witness demonstrates only the tested behavior, not the absence of other defects."],
+        "limitations": limitations,
     }

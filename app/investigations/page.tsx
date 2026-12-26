@@ -44,14 +44,15 @@ export default function InvestigationsPage() {
       {report && (
         <>
           <section aria-live="polite" className="rounded-lg border border-border bg-surface p-5 flex flex-col gap-4">
-            <p className="text-xs text-fg-muted">Imported local evidence · report consistency checked, origin not authenticated</p>
-            <h2 className={`text-2xl font-semibold ${verdicts[report.verdict].color}`}>{verdicts[report.verdict].label}</h2>
+            <p className="text-xs text-fg-muted">{report.execution_mode === "experimental_docker_runsc" ? "Experimental gVisor candidate · live isolation unverified" : "Imported local evidence"} · report consistency checked, origin not authenticated</p>
+            <h2 className={`text-2xl font-semibold ${verdicts[report.verdict].color}`}>{report.execution_mode === "experimental_docker_runsc" ? "Candidate: " : ""}{verdicts[report.verdict].label}</h2>
             <p className="text-sm text-fg-muted">{verdicts[report.verdict].description}</p>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div><dt className="text-xs text-fg-subtle">Known-good commit</dt><dd className="font-mono break-all">{report.known_good_commit}</dd></div>
               <div><dt className="text-xs text-fg-subtle">Suspect commit</dt><dd className="font-mono break-all">{report.suspect_commit}</dd></div>
               <div><dt className="text-xs text-fg-subtle">Witness</dt><dd className="font-mono break-all">{report.witness.test_id}</dd></div>
               <div><dt className="text-xs text-fg-subtle">Environment</dt><dd>{report.runtime ? `${report.runtime.name} ${report.runtime.version}` : `Python ${report.environment.python}`} · {report.environment.platform} · {report.environment.machine}</dd></div>
+              {report.sandbox && <div className="sm:col-span-2"><dt className="text-xs text-fg-subtle">Candidate sandbox image · {report.sandbox.runtime} · {report.sandbox.network} network</dt><dd className="font-mono break-all">{report.sandbox.image_id}</dd></div>}
               <div className="sm:col-span-2"><dt className="text-xs text-fg-subtle">Witness SHA-256</dt><dd className="font-mono break-all">{report.witness.sha256}</dd></div>
             </dl>
           </section>
@@ -89,7 +90,7 @@ export default function InvestigationsPage() {
           </section>
           <section className="text-xs text-fg-muted flex flex-col gap-2">
             <h2 className="font-medium">Limits</h2>
-            <p>This is a local trusted-code run, not a hosted sandbox or forensic attestation.</p>
+            <p>{report.execution_mode === "experimental_docker_runsc" ? "This report is from an experimental isolated-execution candidate. Live containment is not verified; it is not a forensic attestation." : "This is a local trusted-code run, not a hosted sandbox or forensic attestation."}</p>
             {report.limitations.map((limit, index) => <p key={index}>{limit}</p>)}
           </section>
         </>

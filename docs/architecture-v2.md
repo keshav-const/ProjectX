@@ -32,6 +32,7 @@ GitHub auth and repository selection → selected source files → five LLM spec
 | `investigator/snapshot.py` | Stream, validate and hash immutable archives; root dependency descriptor manifest |
 | `investigator/process.py` | Bounded POSIX output, timeout, cancellation and process-group lifecycle |
 | `investigator/engine.py` | Resolve commits, snapshot, execute repeated witness, classify evidence |
+| `investigator/sandbox_policy.py`, `investigator/sandbox.py`, `investigator/sandbox_guest.py` | Experimental fixed gVisor policy, daemon preflight, staged stdin, guest execution and verified cleanup (trusted fixtures only) |
 | `investigator/runtime.py` | Fixed runtime version, selector and command contract |
 | `investigator/harness.py`, `investigator/harness-node.mjs` | Execute one Python method or exported native Node TypeScript witness; emit structured status |
 | `investigator/__main__.py` | Explicitly trusted local CLI; write report once |
@@ -52,7 +53,7 @@ This is a narrow differential observation. It does not establish the exact offen
 
 ### Security and deployment boundaries
 
-Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
+Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. Experimental Python Docker/runsc selection is available only for explicitly trusted inputs on a dedicated worker; live containment is not verified and no fallback is allowed. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
 
 Existing review still sends repository code to the model provider with the existing authorization and privacy model. Do not grant new permissions for the V2 local viewer. Future hosted execution requires its own isolation policy, no host mounts, scoped credentials, signed artifacts, SSRF/egress controls, rate/tenant limits, quotas, cancellation, and a threat model covering dependency scripts and repository prompt injection. Secrets must never be handed to the model or sandbox.
 

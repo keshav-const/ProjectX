@@ -85,3 +85,11 @@ python -m investigator --repo /path/to/trusted/repo \
 ```
 
 Exactly one exported function is called and awaited. Use `node:assert/strict`; top-level import/setup errors, missing functions, timeouts and other errors are inconclusive. No Jest/Vitest discovery, tsconfig aliases, transpilation, package installs or assertions in background tasks. Schema 1.1 records the runtime version and both manifests; the viewer still imports schema 1.0. The Node adapter runs on the host, so it is **trusted local only**.
+
+## Experimental gVisor candidate (trusted fixtures only)
+
+On a dedicated Linux worker with Docker/gVisor and an already provisioned trusted local Python 3.12+ image, add `--sandbox-image-id sha256:<64-hex-image-id>` to the Python investigation command. Keep `--trust-local-code`: this candidate is not approved for arbitrary or model-generated code. Do not pass a tag, registry URL, repository Dockerfile or credentials.
+
+For example, after an operator provisions and verifies a volume-free image, record the local ID returned by `docker image inspect --format '{{.Id}}' <operator-approved-image>` and use it in the CLI. The runner never pulls images. It requires runsc and declared daemon resource capabilities, starts a disposable container per attempt, transfers the fixed input tar without host mounts, verifies cleanup, and aborts on provider or cleanup failure. No host fallback and no isolated Node adapter yet.
+
+Reports show `experimental_docker_runsc`, profile, image ID and the actual guest Python version. The viewer displays the experimental label; this does not attest to live isolation. See [execution security](execution-security.md) and the release gates before running the candidate.
