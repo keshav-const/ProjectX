@@ -29,6 +29,8 @@ jobs:
         shell: bash
         run: bash infra/runsc/provision-ci.sh
       - name: Execute real sandbox probes
+        env:
+          PROJECTX_LIVE_DAEMON_RESTART: "1"
         shell: bash
         run: |
           set -euo pipefail

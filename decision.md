@@ -301,3 +301,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** All controllers for one daemon must share the same persistent state directory; operators must not bypass quarantine by switching directories. Local disk failure, replaced daemon identity, malformed state or unavailable inspection requires manual investigation. Operator confirmation is not an automated proof of daemon quiescence. The CLI is not exposed to user/agent code. This is not a multi-tenant queue or host power-loss certification.
 
 **Validation:** Focused tests cover private permissions, exclusive lease, persisted record, failed and malformed create, ambiguous timeout, refusal to reschedule, dry-run and explicit apply; a separate live probe will verify recovery from a controller process exit on the disposable worker.
+
+## ADR-023 — Real controller exit and daemon restart recovery probe
+
+**Context:** Unit tests do not prove that Docker preserves the identity of an interrupted container or that independent recovery works across a daemon restart.
+
+**Decision:** In the dedicated synthetic live suite a trusted child process writes a real pending intent, creates one stopped container, records its full ID and exits without cleanup. A fresh controller must refuse work, and the CLI dry-run must identify the exact orphan. Only the explicitly opted-in GitHub-hosted ProjectX feature-branch VM may restart Docker; confirm its original identity and stopped container survive. Apply reconciliation, verify the inventory is empty and execute a new synthetic witness successfully. No arbitrary workload or external service is involved.
+
+**Alternatives:** A mock daemon restart cannot establish real inventory behavior. Abruptly killing a shared or production daemon is unacceptable. A planned service restart with a stopped fixture gives narrow, repeatable evidence without claiming active job or power-loss recovery.
+
+**Consequences:** The live check validates a controller process exit and a planned daemon restart for a stopped orphan, not abrupt host power loss, arbitrary concurrent jobs, or active-container daemon crash semantics. If restart changes identity or leaves uncertainty, quarantine is the correct result. Run logs must confirm success.

@@ -4,6 +4,8 @@ Absent PROJECTX_LIVE_SANDBOX_IMAGE_ID genuinely skips the live tests. Never
 treat mocked policy tests as live enforcement or these probes as an escape audit.
 """
 import os
+import json
+import sys
 import ipaddress
 import socket
 import threading
@@ -16,7 +18,7 @@ import unittest
 from unittest.mock import patch
 
 from investigator.engine import investigate
-from investigator.sandbox import DockerRunsc
+from investigator.sandbox import DockerRunsc, SandboxCleanupError
 from investigator.snapshot import build_snapshot
 from investigator.tests.fixtures_offline import offline_fixture
 
@@ -255,3 +257,72 @@ class Probe(unittest.TestCase):
             self.assertEqual(result.status, "error", result)
             self.assertIn("cancelled", result.detail)
         self.assertEqual(self.docker("container", "ls", "--all", "--filter", "label=io.projectx.ephemeral=investigation", "--format", "{{.ID}}"), "")
+
+
+    def test_live_controller_exit_and_recovery(self):
+        # A trusted child creates a real stopped container and exits without
+        # cleanup, testing persistence across process death. Never run this
+        # on an application daemon or with arbitrary repository code.
+        state_dir = self.root / "crashed-controller"
+        script = """
+import os, sys, uuid
+from pathlib import Path
+from investigator.sandbox import DockerRunsc, HERE
+from investigator.worker_state import PendingContainer
+provider = DockerRunsc(sys.argv[1], state_dir=Path(sys.argv[2]))
+root = Path(sys.argv[3])
+with provider.journal.locked() as journal:
+    daemon = provider._preflight(root)
+    name = "projectx-investigation-" + uuid.uuid4().hex
+    journal.begin(PendingContainer(name, provider.policy.image_id, provider.policy.runtime_name, daemon))
+    command = provider.policy.create_args(name, (HERE / "sandbox_guest.py").read_text(), "Probe.test_case", 3)
+    result = provider._call(root, command)
+    if result.reason != "completed" or result.returncode != 0:
+        raise RuntimeError("synthetic create failed: " + result.stderr)
+    journal.mark_created(result.stdout.strip())
+    os._exit(0)
+"""
+        subprocess.run([sys.executable, "-c", script, IMAGE_ID, str(state_dir), str(self.root)],
+                       check=True, timeout=45)
+        record = json.loads((state_dir / "pending.json").read_text())
+        provider = DockerRunsc(IMAGE_ID, state_dir=state_dir)
+        self.assertEqual(self.docker("container", "inspect", "--format", "{{.State.Status}}",
+                                     record["container_id"]), "created")
+        with self.assertRaisesRegex(SandboxCleanupError, "Pending"):
+            provider.execute(self.snapshot, b"import unittest", "Probe.test_case", 3)
+        cli = [sys.executable, "-m", "investigator.reconcile", "--state-dir", str(state_dir)]
+        dry = json.loads(subprocess.check_output(cli, text=True, timeout=30))
+        self.assertEqual(dry["status"], "pending")
+        self.assertEqual(dry["container_id"], record["container_id"])
+        # The test process is the only controller and its child has exited.
+        # On the explicitly opted-in disposable hosted worker, also restart
+        # Docker with the journaled stopped container before actual recovery.
+        if os.environ.get("PROJECTX_LIVE_DAEMON_RESTART") == "1":
+            self.assertEqual(os.environ.get("GITHUB_ACTIONS"), "true")
+            self.assertEqual(os.environ.get("RUNNER_ENVIRONMENT"), "github-hosted")
+            self.assertEqual(os.environ.get("GITHUB_REPOSITORY"), "keshav-const/ProjectX")
+            self.assertEqual(os.environ.get("GITHUB_REF"), "refs/heads/projectx-v2")
+            subprocess.run(["sudo", "systemctl", "restart", "docker"], check=True, timeout=45)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                try:
+                    if self.docker("info", "--format", "{{.ID}}") == record["daemon_id"]:
+                        break
+                except (subprocess.SubprocessError, OSError):
+                    pass
+                time.sleep(0.5)
+            else:
+                self.fail("daemon did not recover with its original identity")
+            self.assertEqual(self.docker("container", "inspect", "--format", "{{.State.Status}}",
+                                         record["container_id"]), "created")
+            print("Recovered same daemon identity after real Docker service restart", flush=True)
+        recovered = json.loads(subprocess.check_output(cli + ["--apply", "--confirm-daemon-quiescent"],
+                                                       text=True, timeout=40))
+        self.assertEqual(recovered["status"], "reconciled")
+        self.assertFalse((state_dir / "pending.json").exists())
+        self.assertEqual(self.docker("container", "ls", "--all", "--filter",
+                                     "label=io.projectx.ephemeral=investigation", "--format", "{{.ID}}"), "")
+        result = provider.execute(self.snapshot, b"import unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): pass\n",
+                                  "Probe.test_case", 3)
+        self.assertEqual(result.status, "pass", result)
+        print("Verified controller exit, quarantine, dry-run, exact cleanup and subsequent execution", flush=True)
