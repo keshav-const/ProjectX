@@ -93,6 +93,24 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "inconclusive")
         self.assertTrue(all(o["status"] == "timeout" for o in report["observations"]))
 
+    def test_output_limit_is_inconclusive(self):
+        self.witness.write_text(
+            "import os, unittest\nclass BillingTest(unittest.TestCase):\n"
+            "    def test_duplicate_item(self):\n"
+            "        while True: os.write(1, b'x' * 8192)\n",
+            encoding="utf-8",
+        )
+        report = self.run_case(self.bad)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertTrue(all(o["status"] == "error" and "output_limit" in o["detail"]
+                            and len(o["stdout"]) <= 12000 for o in report["observations"]))
+
+    def test_cancelled_investigation_is_inconclusive(self):
+        report = self.run_case(self.bad, cancelled=lambda: True)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertTrue(all(o["status"] == "error" and "cancelled" in o["detail"]
+                            for o in report["observations"]))
+
     def test_never_executes_without_explicit_trust(self):
         with self.assertRaisesRegex(ValueError, "Explicit trust"):
             investigate(self.repo, self.good, self.bad, self.witness, "BillingTest.test_duplicate_item")

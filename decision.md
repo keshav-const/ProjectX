@@ -101,3 +101,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Runtime support is deliberately narrow. No hosted execution endpoints; all live security gates require a suitable disposable Linux worker. The trusted local runner remains explicitly opt-in. A guest's structured output is observation data, not a signed attestation.
 
 **Validation:** Document the threat model, verify availability without running repository code, test policy/validation/lifecycle independently, and require actual runtime security probes before enabling untrusted use. See linked primary documentation and acceptance gates.
+
+## ADR-009 — Bounded streaming process control
+
+**Status:** Accepted · implemented for trusted local execution
+
+**Context:** Phase 1 redirected stdout and stderr into temporary files and truncated excerpts after completion. A noisy subprocess could fill disk first; ordinary children could also survive a successful parent exit.
+
+**Decision:** Use nonblocking POSIX pipes and a selector to drain both streams concurrently. Keep a 12,000-byte tail per stream, limit combined emitted output to 256 KiB, kill the process group on timeout, cancellation, excess output or completion, and reap the leader. Output-limit and cancellation attempts are errors, never assertions. Expose a cancellation callback for later job orchestration.
+
+**Alternatives:** `communicate()` risks unbounded memory; disk redirection risks unbounded disk; threads add thread shutdown complexity; async event loop is reasonable when a service exists but unnecessary for the synchronous CLI. Group cleanup does not replace container-specific cleanup and cannot contain detached hostile descendants.
+
+**Consequences:** Output-limited jobs are inconclusive; no complete log is retained in this mode. The POSIX local runner is still *trusted only*. Docker commands will need a separate lifecycle cleanup step.
+
+**Validation:** Real synthetic subprocess tests for both streams, flood limit, timeouts, pre-start and mid-run cancellation, and pipe-holding ordinary children; differential regression tests verify stopped attempts cannot confirm a bug.

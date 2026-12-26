@@ -10,15 +10,15 @@ import os
 from pathlib import Path
 import platform
 import re
-import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
-from typing import Literal
+from typing import Callable, Literal
 
 from . import RUNNER_VERSION, SCHEMA_VERSION
+from .process import run_bounded
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
 Verdict = Literal["reproduced", "not_reproduced", "inconclusive"]
@@ -94,18 +94,14 @@ def _snapshot(repo: Path, sha: str, directory: Path) -> None:
             archive.extractall(directory, members=members, filter="data")
 
 
-def _tail(file) -> str:
-    size = file.tell()
-    file.seek(max(0, size - MAX_OUTPUT_BYTES))
-    return file.read().decode("utf-8", errors="replace")
-
-
 def _observe(repo: Path, sha: str, role: str, attempt: int, witness: bytes,
-             test_id: str, timeout: float) -> Observation:
+             test_id: str, timeout: float, cancelled: Callable[[], bool] | None = None) -> Observation:
     started = time.monotonic()
     def observation(status: Status, **kwargs) -> Observation:
         return Observation(role, sha, attempt, status, round((time.monotonic() - started) * 1000), **kwargs)
 
+    if cancelled is not None and cancelled():
+        return observation("error", detail="Witness stopped: cancelled")
     try:
         with tempfile.TemporaryDirectory(prefix="projectx-") as directory:
             root = Path(directory)
@@ -121,46 +117,39 @@ def _observe(repo: Path, sha: str, role: str, attempt: int, witness: bytes,
             # subprocess accessing the host filesystem/network; see security docs.
             env = {"PATH": os.defpath, "HOME": str(home), "TMPDIR": str(root),
                    "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"}
-            with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-                process = subprocess.Popen(
-                    [sys.executable, "-I", str(HARNESS), str(checkout), str(test_path),
-                     test_id, str(result_path)], cwd=checkout, env=env,
-                    stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
-                    start_new_session=True,
-                )
-                try:
-                    process.wait(timeout=timeout)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    process.wait()
-                    return observation("timeout", detail="Witness timed out", stdout=_tail(stdout), stderr=_tail(stderr))
-                if process.returncode != 0 or not result_path.is_file():
-                    return observation("error", detail=f"Harness exited {process.returncode} without a valid result",
-                                       stdout=_tail(stdout), stderr=_tail(stderr))
-                if result_path.stat().st_size > 100_000:
-                    return observation("error", detail="Harness report exceeds limit")
-                payload = json.loads(result_path.read_text(encoding="utf-8"))
-                if not isinstance(payload, dict):
-                    return observation("error", detail="Invalid harness report")
-                status = payload.get("status")
-                signature = payload.get("failure_signature")
-                if status not in ("pass", "assertion_failed", "error"):
-                    return observation("error", detail="Invalid harness status")
-                if status == "assertion_failed" and not (isinstance(signature, str) and re.fullmatch(r"[0-9a-f]{64}", signature)):
-                    return observation("error", detail="Missing assertion evidence")
-                return observation(status, failure_signature=signature if status == "assertion_failed" else None,
-                                   detail=str(payload.get("detail", ""))[-MAX_OUTPUT_BYTES:],
-                                   stdout=_tail(stdout), stderr=_tail(stderr))
+            outcome = run_bounded(
+                [sys.executable, "-I", str(HARNESS), str(checkout), str(test_path), test_id, str(result_path)],
+                cwd=checkout, env=env, timeout=timeout, cancelled=cancelled,
+            )
+            logs = {"stdout": outcome.stdout, "stderr": outcome.stderr}
+            if outcome.reason == "timeout":
+                return observation("timeout", detail="Witness timed out", **logs)
+            if outcome.reason != "completed":
+                return observation("error", detail=f"Witness stopped: {outcome.reason}", **logs)
+            if outcome.returncode != 0 or not result_path.is_file() or result_path.is_symlink():
+                return observation("error", detail=f"Harness exited {outcome.returncode} without a valid result", **logs)
+            with result_path.open("rb") as result_file:
+                data = result_file.read(100_001)
+            if len(data) > 100_000:
+                return observation("error", detail="Harness report exceeds limit", **logs)
+            payload = json.loads(data)
+            if not isinstance(payload, dict):
+                return observation("error", detail="Invalid harness report", **logs)
+            status = payload.get("status")
+            signature = payload.get("failure_signature")
+            if status not in ("pass", "assertion_failed", "error"):
+                return observation("error", detail="Invalid harness status", **logs)
+            if status == "assertion_failed" and not (isinstance(signature, str) and re.fullmatch(r"[0-9a-f]{64}", signature)):
+                return observation("error", detail="Missing assertion evidence", **logs)
+            return observation(status, failure_signature=signature if status == "assertion_failed" else None,
+                               detail=str(payload.get("detail", ""))[-MAX_OUTPUT_BYTES:], **logs)
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as exc:
         return observation("error", detail=str(exc)[-MAX_OUTPUT_BYTES:])
 
 
 def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 test_id: str, *, repeats: int = 2, timeout: float = 15,
-                trust_local_code: bool = False) -> dict:
+                trust_local_code: bool = False, cancelled: Callable[[], bool] | None = None) -> dict:
     if not trust_local_code:
         raise ValueError("Explicit trust is required for local code execution. Do not use untrusted repositories or witnesses.")
     if os.name != "posix":
@@ -178,7 +167,7 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
     if good_sha == suspect_sha:
         raise ValueError("Known-good and suspect refs resolve to the same commit")
     observations = [
-        _observe(repo, sha, role, attempt, witness, test_id, timeout)
+        _observe(repo, sha, role, attempt, witness, test_id, timeout, cancelled)
         for attempt in range(1, repeats + 1)
         for role, sha in (("known_good", good_sha), ("suspect", suspect_sha))
     ]
