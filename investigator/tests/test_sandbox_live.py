@@ -1,0 +1,88 @@
+"""Opt-in real candidate tests. Run ONLY on a disposable dedicated Linux worker.
+
+Absent PROJECTX_LIVE_SANDBOX_IMAGE_ID genuinely skips the live tests. Never
+treat mocked policy tests as live enforcement or these probes as an escape audit.
+"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from investigator.engine import investigate
+from investigator.sandbox import DockerRunsc
+from investigator.snapshot import build_snapshot
+
+IMAGE_ID = os.environ.get("PROJECTX_LIVE_SANDBOX_IMAGE_ID")
+
+
+@unittest.skipUnless(IMAGE_ID, "live runsc worker/image not configured")
+class LiveSandboxTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="projectx-live-fixture-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.name", "ProjectX live fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.good = self.commit("def total(items): return sum(set(items))\n")
+        self.bad = self.commit("def total(items): return sum(items)\n")
+        self.snapshot = build_snapshot(self.repo, self.good, self.root / "source.tar")
+        self.provider = DockerRunsc(IMAGE_ID)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True).strip()
+
+    def commit(self, code):
+        (self.repo / "billing.py").write_text(code)
+        self.git("add", "billing.py")
+        self.git("commit", "-qm", "synthetic fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def execute(self, source, timeout=3, cancelled=None):
+        return self.provider.execute(self.snapshot, source.encode(), "Probe.test_case", timeout, cancelled)
+
+    def test_live_differential_fixture(self):
+        witness = self.root / "witness.py"
+        witness.write_text("import unittest\nfrom billing import total\nclass Probe(unittest.TestCase):\n"
+                           "    def test_case(self): self.assertEqual(total([5,5]), 5)\n")
+        result = investigate(self.repo, self.good, self.bad, witness, "Probe.test_case",
+                             trust_local_code=True, sandbox_image_id=IMAGE_ID)
+        self.assertEqual(result["verdict"], "reproduced", result["observations"])
+        self.assertEqual(result["sandbox"]["validation"], "experimental_unverified")
+
+    def test_live_host_sentinels_and_guest_profile(self):
+        sentinel = self.root / "host-only-sentinel.txt"
+        sentinel.write_text("synthetic sentinel; no sensitive data")
+        source = f"""import os, resource, socket, unittest
+from pathlib import Path
+class Probe(unittest.TestCase):
+    def test_case(self):
+        self.assertEqual(os.getuid(), 65532)
+        self.assertNotIn("PROJECTX_TEST_SENTINEL", os.environ)
+        self.assertFalse(Path({str(sentinel)!r}).exists())
+        self.assertFalse(Path("/var/run/docker.sock").exists())
+        self.assertLessEqual({{name for _, name in socket.if_nameindex()}}, {{"lo"}})
+        self.assertEqual(resource.getrlimit(resource.RLIMIT_NOFILE), (128,128))
+        with self.assertRaises(OSError):
+            Path("/projectx-root-probe").write_text("must not write")
+        Path("/work/probe.txt").write_text("bounded guest fixture")
+"""
+        with patch.dict(os.environ, {"PROJECTX_TEST_SENTINEL": "synthetic-only"}):
+            result = self.execute(source)
+        self.assertEqual(result.status, "pass", result)
+
+    def test_live_timeout_and_cleanup(self):
+        result = self.execute("import time, unittest\nclass Probe(unittest.TestCase):\n"
+                              "    def test_case(self): time.sleep(10)\n", timeout=0.2)
+        self.assertEqual(result.status, "timeout", result)
+
+    def test_live_output_budget_and_cleanup(self):
+        result = self.execute("import os, unittest\nclass Probe(unittest.TestCase):\n"
+                              "    def test_case(self):\n        while True: os.write(1, b'x' * 8192)\n")
+        self.assertEqual(result.status, "error", result)
+        self.assertIn("output_limit", result.detail)
+        self.assertLessEqual(len(result.stdout), 12000)

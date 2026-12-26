@@ -11,10 +11,16 @@
 
 See [execution security and incremental delivery](execution-security.md) for dependency order, threat model and non-negotiable live validation gates.
 
-- Extend the witness contract to TypeScript (Node test/Vitest) with exactly one selected test and structured assertion evidence. Add dependency-lockfile manifests and runtime version checks.
-- Choose and evaluate an isolation provider, record ADR, prove limits against malicious fixtures without exposing host credentials.
-- Capture reproducible commands, dependency versions and image digest.
-- Build controlled sandbox and artifact interfaces; validate kill/timeout/cancellation and cleanup. No hosted arbitrary execution before these gates.
+- [x] Bounded process lifecycle, output limits, commit-pinned archive validation and root dependency descriptor digests.
+- [x] Native Node 24.12+ exported TypeScript witness adapter (trusted local; no Vitest or package install), runtime versions, schema 1.1 and backward-compatible viewer.
+- [x] Select and document experimental gVisor candidate; enforce immutable local image ID and fixed command policy.
+- [x] Implement stdin transport, daemon preflight, explicit container cleanup, result validation and candidate evidence labels; mocked lifecycle tests.
+- [x] Add reproducible demos and opt-in initial live-worker probe suite.
+- [ ] Run real dedicated Linux runsc probes; verify CPU, memory/swap, PID, writable disk, controlled egress, cancellation, cleanup and crash reconciliation. Do not infer live enforcement from mocks.
+- [ ] Evaluate isolated Node adapter and offline dependency provisioning with separate lockfile policy.
+- [ ] Approve immutable worker/image provenance, security review, resource benchmarks and artifact authenticity before untrusted execution or hosted endpoints.
+
+Phase 2 implementation is available on the feature branch. Security acceptance remains blocked on independent live validation.
 
 ## Milestone 3 — Investigation service and repository intelligence
 

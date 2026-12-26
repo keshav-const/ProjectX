@@ -43,3 +43,20 @@ If cleanup cannot be verified, stop using that worker. Investigate the daemon an
 6. Exercise lifecycle, denial and compatibility cases; document how to run real isolation tests on a dedicated Linux worker.
 
 Each slice receives focused regression tests, documentation, and its own commit before the next slice. The runtime profile remains **experimental and not approved for untrusted or hosted use** until real isolation gates succeed. Command-construction/mocked tests are not independent security validation. Docker and runsc are unavailable in this workspace; do not report skipped live tests as passes.
+
+## Dedicated-worker validation runbook
+
+Use a disposable, dedicated Linux worker with current Docker and gVisor, no production credentials or other workloads. Provision/verify a credential-free Python 3.12+ runtime image out of band (no untrusted Dockerfiles). Check the actual runsc registration and daemon limits per official documentation linked above. Never enable this path on a production application server.
+
+```sh
+# Use the actual already-provisioned immutable image ID.
+export PROJECTX_LIVE_SANDBOX_IMAGE_ID="$(docker image inspect --format '{{.Id}}' <operator-approved-image>)"
+python -m unittest investigator.tests.test_sandbox_live -v
+python -m investigator.demo --sandbox-image-id "$PROJECTX_LIVE_SANDBOX_IMAGE_ID" --output .projectx/candidate-demo.json
+```
+
+The included suite checks real two-commit differential evidence, a random synthetic host sentinel and environment variable, socket absence, UID, network interfaces, file descriptor limits, root write denial, bounded stdout and timeouts. Every execution checks cleanup. It is skipped unless explicitly configured. Record observed results, worker OS/runtime versions and image provenance; a failure is a blocker, not an invitation to disable isolation.
+
+**Additional mandatory gates, not yet implemented/verified as live probes:** independently measure CPU, memory/swap, process count, writable storage and controlled external egress on a dedicated test worker; investigate actual runtime configuration and all exits including cancellation, daemon restart and controller crash, with a separate reconciliation mechanism; verify image provenance and review sandbox escape surface. Do not run destructive stress tests on an application host. An isolated Node image and offline dependency resolver require their own ADR and acceptance checks. No claim of multi-tenant security, forensic evidence authenticity or production readiness.
+
+If a job aborts with quarantine error, stop scheduling. Inspect the dedicated daemon's labeled inventory and reconcile only known ProjectX disposable jobs under operator control. Never delete unrelated containers. A live-probe pass does not automatically change `experimental_unverified`. Approval requires a documented review of *all* gates.

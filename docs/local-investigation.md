@@ -1,6 +1,6 @@
 # Local investigation quickstart
 
-Requirements: Linux or macOS, Git, Python 3.12+ (the standard library only), and Node.js 24+ for the web and TypeScript tests. Use only trusted local commits and a trusted Python witness.
+Requirements: Linux or macOS, Git, Python 3.12+ (the standard library only), and Node.js 24.12+ for the web and TypeScript tests. Use only trusted local commits and a trusted Python or native TypeScript witness.
 
 ## Run the real demo
 
@@ -52,7 +52,7 @@ npm run lint
 npm run build
 ```
 
-The Node tests use native type stripping (Node 24+) without adding a test dependency. Python integration tests create isolated **temporary directories**, not security sandboxes, and execute only their own synthetic Git fixtures. No API keys/paid model calls are needed for these suites.
+The Node tests use native type stripping (Node 24.12+) without adding a test dependency. Python integration tests create isolated **temporary directories**, not security sandboxes, and execute only their own synthetic Git fixtures. No API keys/paid model calls are needed for these suites.
 
 ## Handling results
 

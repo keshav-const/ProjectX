@@ -185,3 +185,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Known synthetic/trusted fixtures only, no public job API, no Node guest yet. A candidate's valid observation is not proof that the worker security controls were enforced; it is still possible for guest code to lie. Image/runtime provenance and measured isolation tests are separate acceptance gates.
 
 **Validation:** Mocked candidate differential tests cover all four attempts, same-image/version evidence, version drift, cleanup abort and no host fallback; browser report parser rejects unsupported profile and inconsistent guest runtime metadata.
+
+## ADR-015 — Reproducible demos and opt-in real-worker gates
+
+**Status:** Accepted · local demos and live probe suite implemented; live tests skipped in current workspace
+
+**Context:** Tests of a mock Docker daemon prove command orchestration, not operating-system containment. Development commits should be individually reproducible and small without inventing fake security results.
+
+**Decision:** Provide deterministic Python and native TypeScript synthetic two-commit demos and optional candidate execution using the same known fixture. Add explicitly opt-in dedicated-Linux-worker tests for actual differential execution, host sentinel/environment/socket denial, guest UID/network-interface/root-write/file-descriptor invariants, witness timeout and output-budget cleanup. Default discovery skips live tests unless an operator sets a verified local image ID. Preserve experimental labeling even if these initial tests pass. Record the remaining independent CPU/memory/PID/disk/controlled-egress, cancellation and crash-recovery gates before sandbox approval. Commit each coherent tested slice with corresponding documentation; publish and verify it before the next slice.
+
+**Alternatives:** Always trying Docker in CI is environment-dependent and risky; treating mocked tests as isolation proof is misleading; a single large commit obscures independently reviewable behavior; splitting solely by line count creates broken intermediate states. Use synthetic, bounded fixtures rather than external repositories for the first real validation.
+
+**Consequences:** A suitable dedicated Linux runtime is still needed to run the live probes. Live test success is necessary but not sufficient for public/untrusted use; actual resource/egress tests and worker reconciliation remain mandatory.
+
+**Validation:** Run local Python/Node demos and parse actual v1.1 evidence; run Python/Node suites and production build. The live probe suite reports explicit skips without the environment variable. See execution runbook and roadmap.

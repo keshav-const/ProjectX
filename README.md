@@ -1,21 +1,23 @@
 # ProjectX — Verified Software Intelligence
 
-ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. The first milestone is a **trusted-local**, commit-pinned differential unittest engine with repeatable observations and a browser-only evidence viewer. It does not yet generate tests autonomously, run untrusted repositories in a sandbox, or execute code from web requests.
+ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. V2 includes **trusted-local**, commit-pinned Python and native TypeScript differential witnesses, bounded execution, immutable input manifests, and a browser-only evidence viewer. An experimental Python Docker/runsc transport is available for trusted fixtures on a dedicated worker; live security validation is pending. It does not yet generate tests autonomously, run untrusted repositories in a sandbox, or execute code from web requests.
 
 - [Local investigator quickstart](docs/local-investigation.md)
 - [Architecture and evidence contract](docs/architecture-v2.md)
 - [Technical decisions and alternatives](decision.md)
 - [V2 roadmap and acceptance gates](docs/roadmap-v2.md)
+- [Execution security, threat model and live validation runbook](docs/execution-security.md)
 
 ### Try the V2 evidence workflow
 
 ```sh
 python -m investigator.demo --output .projectx/demo.json
+python -m investigator.demo --runtime node-typescript --output .projectx/demo-node.json
 npm ci
 npm run dev
 ```
 
-Open `/investigations` and import the generated report. Use Python 3.12+ and Node.js 24+ on Linux/macOS. The demo executes actual original synthetic tests and uses no API credentials. The local runner is **not a security sandbox**.
+Open `/investigations` and import the generated report. Use Python 3.12+ and Node.js 24.12+ on Linux/macOS. The demo executes actual original synthetic tests and uses no API credentials. The local runner is **not a security sandbox**.
 
 ## Existing reviewer (V1)
 
