@@ -157,3 +157,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Only controlled Python images with the expected Python executable are accepted initially. This requires a correctly configured dedicated daemon; registering a runtime name alone does not prove what it runs. Guest environment refers only to the trusted image and fixed explicit values, so the image itself must contain no secrets. Resource settings require a real worker test.
 
 **Validation:** Unit tests reject mutable/invalid image references, missing daemon limits and runsc, mismatched images and image volumes, unsafe selectors/names; inspect fixed flags. See [security gates](docs/execution-security.md).
+
+## ADR-013 — Staged stdin transport and verified disposal
+
+**Status:** Accepted · candidate transport implemented and mocked lifecycle tests passed; live Docker gates pending
+
+**Context:** Mounting a developer checkout or socket gives executable code access to host resources. Killing a Docker CLI process alone does not prove the daemon stopped its container.
+
+**Decision:** Stage exactly four fixed, regular-file tar members (validated source archive, witness, trusted harness and bounded process helper) over attached stdin; the Python bootstrap is fixed controller code, not model output. Create first, then attach/start by generated name. The guest unpacks in bounded tmpfs and runs the witness with a minimal environment. Controller checks daemon/image identity before sending inputs, constrains CLI output and elapsed time, checks stopped/clean exit state, and parses a bounded JSON observation. Always explicitly remove the unique container and inspect the labeled inventory even on timeout, cancellation, failed create or malformed result. Unverifiable cleanup raises a distinct quarantine error, not a normal failed test. Use a fresh Docker client config and explicit local Unix socket, never inherited Docker context or credentials.
+
+**Alternatives:** Host bind mount exposes host files; copying files into an existing writable container undermines the read-only profile; an arbitrary shell launch expands injection surface; `run --rm` alone does not verify cleanup on ambiguous failures. Stdin staging is portable without host mounts. A reconciler on a real dedicated worker is still needed for controller crash/daemon races.
+
+**Consequences:** Candidate only; no remote daemon, external registry pull, Node guest, dependency installation or hosted route. The bootstrap and guest output are not an independent attestation. A cleanup error must stop investigations on that worker; container labels support manual reconciliation after crashes. The inner witness deadline and bounded outer startup/transfer deadline are distinct. Live enforcement and attach behavior have not been tested in this environment.
+
+**Validation:** Mocked Docker commands check the actual ordered preflight/create/start/inspect/remove/list lifecycle, bounded payload contents, missing Docker/runsc, failed create, timeout/cancellation, OOM, malformed JSON and cleanup failure overriding success. No mocks are presented as live containment tests.

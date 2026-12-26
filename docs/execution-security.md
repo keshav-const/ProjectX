@@ -25,6 +25,14 @@ A valid-looking result from malicious guest code is **not** a cryptographic proo
 
 References for the candidate profile: [gVisor security model](https://gvisor.dev/docs/architecture_guide/security/), [gVisor overview](https://gvisor.dev/docs/), [Docker resource constraints](https://docs.docker.com/engine/containers/resource_constraints/), [Docker run flags](https://docs.docker.com/reference/cli/docker/container/run/), [none network driver](https://docs.docker.com/engine/network/drivers/none/).
 
+## Candidate transport (implemented, not live-validated)
+
+`investigator/sandbox_policy.py` defines the fixed profile. `investigator/sandbox.py` verifies the local daemon and immutable image, stages bounded input over stdin, starts one named container, checks process state, parses the guest envelope and verifies removal using the labeled inventory. `sandbox_guest.py` is fixed controller code executed only within the candidate guest. The controller never runs the witness on the host if this route fails.
+
+The operator must provide a trusted Python 3.12+ Linux image with `/usr/local/bin/python`, no declared volumes and no embedded credentials. The ID is a locally available immutable Docker image ID, not a tag or remote registry reference. The image is never automatically downloaded. The Docker daemon is trusted, must be dedicated to these jobs, and reachable via `unix:///var/run/docker.sock`. A missing runtime or unsupported resource capability fails preflight. No production deployment yet.
+
+If cleanup cannot be verified, stop using that worker. Investigate the daemon and reconcile containers labeled `io.projectx.ephemeral=investigation` before reuse. A stopped container can remain after a controller crash or ambiguous daemon startup, so a production worker needs a durable inventory/reconciler independent of the controller.
+
 ## Work breakdown
 
 1. Record threat model and acceptance gates.
