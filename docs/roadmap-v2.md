@@ -20,7 +20,7 @@ See [execution security and incremental delivery](execution-security.md) for dep
 - [ ] Evaluate isolated Node adapter and offline dependency provisioning with separate lockfile policy.
 - [ ] Approve immutable worker/image provenance, security review, resource benchmarks and artifact authenticity before untrusted execution or hosted endpoints.
 
-Phase 2 implementation is available on the feature branch. Security acceptance remains blocked on independent live validation.
+Phase 2 implementation is available on the feature branch. Security acceptance remains blocked on independent live validation. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
 
 ## Milestone 3 — Investigation service and repository intelligence
 

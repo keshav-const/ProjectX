@@ -4,14 +4,14 @@
 
 Provide verifiable evidence of software regressions, especially AI-generated backend changes. The human-facing product answers: **what failed, under which commit, with what reproducible test, and what remains uncertain?**
 
-## Current execution path (milestone 1)
+## Current trusted-local execution path (milestone 2)
 
 ```mermaid
 flowchart LR
   A[Trusted local repo + two Git refs] --> B[Resolve commit IDs]
-  W[Operator-authored unittest] --> C[Hash witness bytes]
-  B --> D[Fresh git archives]
-  C --> E[Separate subprocess per attempt]
+  W[Operator-authored Python or TS witness] --> C[Hash witness bytes]
+  B --> D[Validated pinned archives + manifests]
+  C --> E[Fixed runtime + bounded subprocess]
   D --> E
   E --> F[Structured observations]
   F --> G[Deterministic verdict]
@@ -56,6 +56,10 @@ This is a narrow differential observation. It does not establish the exact offen
 Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. Experimental Python Docker/runsc selection is available only for explicitly trusted inputs on a dedicated worker; live containment is not verified and no fallback is allowed. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
 
 Existing review still sends repository code to the model provider with the existing authorization and privacy model. Do not grant new permissions for the V2 local viewer. Future hosted execution requires its own isolation policy, no host mounts, scoped credentials, signed artifacts, SSRF/egress controls, rate/tenant limits, quotas, cancellation, and a threat model covering dependency scripts and repository prompt injection. Secrets must never be handed to the model or sandbox.
+
+## Experimental isolation path
+
+The candidate transport adds explicit local Docker/runsc preflight, immutable image selection, bounded stdin staging, fixed guest harness and verified cleanup. It accepts only trusted Python fixtures until the live gates pass. Candidate results are labeled experimental in the report viewer. See [execution security](execution-security.md) and [observed validation results](phase2-validation.md).
 
 ## Target architecture (not yet implemented)
 

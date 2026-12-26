@@ -199,3 +199,7 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** A suitable dedicated Linux runtime is still needed to run the live probes. Live test success is necessary but not sufficient for public/untrusted use; actual resource/egress tests and worker reconciliation remain mandatory.
 
 **Validation:** Run local Python/Node demos and parse actual v1.1 evidence; run Python/Node suites and production build. The live probe suite reports explicit skips without the environment variable. See execution runbook and roadmap.
+
+### Phase 2 validation checkpoint
+
+The observed results, commit sequence, existing lint debt and remaining security blockers are recorded in [docs/phase2-validation.md](docs/phase2-validation.md). Local tests and production build passed; the live-worker suite was skipped, not passed. ADRs 008–015 do not authorize untrusted or hosted execution.
