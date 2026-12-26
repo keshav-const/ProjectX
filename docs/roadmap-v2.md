@@ -7,7 +7,9 @@
 - Versioned JSON report, local browser viewer, demo and tests.
 - Record architecture decisions, scope and limitations.
 
-## Milestone 2 — Supported runtime adapters and isolated execution
+## Milestone 2 — Supported runtime adapters and isolated execution (in progress)
+
+See [execution security and incremental delivery](execution-security.md) for dependency order, threat model and non-negotiable live validation gates.
 
 - Extend the witness contract to TypeScript (Node test/Vitest) with exactly one selected test and structured assertion evidence. Add dependency-lockfile manifests and runtime version checks.
 - Choose and evaluate an isolation provider, record ADR, prove limits against malicious fixtures without exposing host credentials.

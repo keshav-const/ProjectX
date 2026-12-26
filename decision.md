@@ -87,3 +87,17 @@ The log is append-only by convention. Each accepted decision records **context, 
 **Status:** Proposed
 
 Start with Python and TypeScript backend unit/integration regressions rather than browser testing, every language or autonomous fixing. Build a held-out corpus of real issue/commit pairs plus synthetic seeded defects; prevent the planner from seeing future fixes. Track reproduction success, false confirmations, inconclusive rate, median cost/time and user acceptance. Compare deterministic baseline, single LLM planner and bounded iterative agent. Avoid measuring code quality by number of AI findings. Keep automatic patches opt-in and require the same witness to pass plus existing regression checks.
+
+## ADR-008 — Explicit gVisor isolation candidate and incremental Phase 2 delivery
+
+**Status:** Accepted for implementation and evaluation; not approved for hosted/untrusted use · milestone 2
+
+**Context:** A subprocess is not an isolation boundary, and a successful differential test is meaningless if inputs can escape or mutate the host. Docker/runsc are unavailable here; bubblewrap network namespace creation failed. The owner requested small, independently validated commits rather than a single end-of-day batch.
+
+**Decision:** Build an offline, disposable runtime adapter for a dedicated Linux worker using Docker with explicit gVisor `runsc`, non-root execution, no host mounts or network, immutable operator-provisioned images and bounded resources. Do not run untrusted code on the current host, install untrusted dependencies, automatically pull images, or silently fall back to native containers. Split the milestone into the independently testable slices in [execution security](docs/execution-security.md).
+
+**Alternatives:** Ordinary Docker offers a weaker shared-kernel boundary; bubblewrap is a useful defense-in-depth option but unavailable here and not our chosen hosted boundary; Firecracker offers VM isolation with additional infrastructure; managed sandbox providers reduce operations but add external dependencies and cost. A subprocess-only design does not satisfy the threat model.
+
+**Consequences:** Runtime support is deliberately narrow. No hosted execution endpoints; all live security gates require a suitable disposable Linux worker. The trusted local runner remains explicitly opt-in. A guest's structured output is observation data, not a signed attestation.
+
+**Validation:** Document the threat model, verify availability without running repository code, test policy/validation/lifecycle independently, and require actual runtime security probes before enabling untrusted use. See linked primary documentation and acceptance gates.
