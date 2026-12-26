@@ -12,9 +12,18 @@ export interface Observation {
   stdout: string;
   stderr: string;
 }
+export interface SnapshotManifest {
+  archive_sha256: string;
+  archive_bytes: number;
+  file_count: number;
+  file_bytes: number;
+  dependency_files: { path: string; sha256: string }[];
+}
 export interface InvestigationReport {
-  schema_version: "1.0";
+  schema_version: "1.0" | "1.1";
   runner_version: string;
+  runtime?: { name: "python-unittest" | "node-typescript"; version: string };
+  input_manifests?: { known_good: SnapshotManifest; suspect: SnapshotManifest };
   execution_mode: "trusted_local_subprocess";
   generated_at: string;
   known_good_commit: string;
@@ -43,6 +52,26 @@ function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === "string" && pattern.test(value);
 }
 
+function validManifest(value: unknown): value is SnapshotManifest {
+  return object(value) && matches(value.archive_sha256, DIGEST) &&
+    int(value.archive_bytes, 1, 64 * 1024 * 1024) && int(value.file_count, 0, 10000) &&
+    int(value.file_bytes, 0, 64 * 1024 * 1024) && value.file_bytes <= value.archive_bytes &&
+    Array.isArray(value.dependency_files) && value.dependency_files.length <= 32 &&
+    value.dependency_files.every((item) => object(item) && matches(item.path, /^[A-Za-z0-9_.-]{1,255}$/) &&
+      matches(item.sha256, DIGEST)) && new Set(value.dependency_files.map((item) => item.path)).size === value.dependency_files.length;
+}
+function validRuntimeAndInputs(input: Record<string, unknown>): boolean {
+  const pythonId = /^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$/;
+  if (!object(input.witness)) return false;
+  if (input.schema_version === "1.0") return matches(input.witness.test_id, pythonId);
+  const runtime = input.runtime;
+  return object(runtime) && str(runtime.version, 100) && runtime.version.length > 0 &&
+    ((runtime.name === "python-unittest" && matches(input.witness.test_id, pythonId)) ||
+      (runtime.name === "node-typescript" && matches(input.witness.test_id, /^test_[A-Za-z0-9_]+$/))) &&
+    object(input.input_manifests) && validManifest(input.input_manifests.known_good) &&
+    validManifest(input.input_manifests.suspect);
+}
+
 export function classifyReport(observations: Observation[], repeats: number): Verdict {
   const good = observations.filter((o) => o.role === "known_good");
   const suspect = observations.filter((o) => o.role === "suspect");
@@ -54,7 +83,7 @@ export function classifyReport(observations: Observation[], repeats: number): Ve
 }
 
 export function parseInvestigationReport(input: unknown): InvestigationReport {
-  if (!object(input) || input.schema_version !== "1.0" ||
+  if (!object(input) || (input.schema_version !== "1.0" && input.schema_version !== "1.1") ||
       input.execution_mode !== "trusted_local_subprocess" || !str(input.runner_version) ||
       !str(input.generated_at) || !Number.isFinite(Date.parse(input.generated_at)) ||
       !matches(input.known_good_commit, SHA) || !matches(input.suspect_commit, SHA) ||
@@ -62,13 +91,13 @@ export function parseInvestigationReport(input: unknown): InvestigationReport {
       typeof input.timeout_seconds !== "number" || !Number.isFinite(input.timeout_seconds) ||
       input.timeout_seconds < 0.1 || input.timeout_seconds > 120 ||
       !object(input.witness) || !str(input.witness.name) || !matches(input.witness.sha256, DIGEST) ||
-      !matches(input.witness.test_id, /^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$/) ||
+      !validRuntimeAndInputs(input) ||
       !object(input.environment) || !str(input.environment.python) ||
       !str(input.environment.platform) || !str(input.environment.machine) ||
       !Array.isArray(input.limitations) || input.limitations.length > 10 ||
       !input.limitations.every((item) => str(item, 1000)) || !Array.isArray(input.observations) ||
       input.observations.length !== 2 * input.repeats) {
-    throw new Error("Unsupported or malformed ProjectX v1 report.");
+    throw new Error("Unsupported or malformed ProjectX report.");
   }
   const seen = new Set<string>();
   for (const observation of input.observations) {
@@ -88,6 +117,13 @@ export function parseInvestigationReport(input: unknown): InvestigationReport {
   const report = input as unknown as InvestigationReport;
   if (report.verdict !== classifyReport(report.observations, report.repeats)) {
     throw new Error("Reported verdict is inconsistent with the observations.");
+  }
+  if (report.schema_version === "1.0") {
+    const { runtime: _legacyRuntime, input_manifests: _legacyInputs, ...legacy } = report;
+    // Phase 1 had no typed runtime/manifest contract; don't display unvalidated additions.
+    void _legacyRuntime;
+    void _legacyInputs;
+    return legacy;
   }
   return report;
 }

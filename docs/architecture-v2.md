@@ -32,14 +32,15 @@ GitHub auth and repository selection → selected source files → five LLM spec
 | `investigator/snapshot.py` | Stream, validate and hash immutable archives; root dependency descriptor manifest |
 | `investigator/process.py` | Bounded POSIX output, timeout, cancellation and process-group lifecycle |
 | `investigator/engine.py` | Resolve commits, snapshot, execute repeated witness, classify evidence |
-| `investigator/harness.py` | Run exactly one unittest method; distinguish pass, assertion failure, other errors |
+| `investigator/runtime.py` | Fixed runtime version, selector and command contract |
+| `investigator/harness.py`, `investigator/harness-node.mjs` | Execute one Python method or exported native Node TypeScript witness; emit structured status |
 | `investigator/__main__.py` | Explicitly trusted local CLI; write report once |
 | `investigator/demo.py` | Generate original synthetic repo and execute actual differential witness |
 | `lib/investigationReport.ts` | Validate imported report and recalculate verdict consistency |
 | `app/investigations/page.tsx` | Client-only report inspection; no upload, code execution or automatic trust |
 | `tests/`, `investigator/tests/` | Deterministic regression and integration tests |
 
-### Evidence contract (schema 1.0)
+### Evidence contract (schema 1.1; viewer supports 1.0)
 
 Phase 2 adds `input_manifests` with each exact archive SHA-256, byte/file counts and root dependency descriptor hashes. A report identifies the two resolved commit IDs, witness name/test ID/SHA-256, runner and schema versions, Python version/OS/architecture, configured repeats and timeout, timestamp, verdict and observations. Each observation identifies its role, commit, attempt, measured wall time (including archive setup), status, assertion signature or null, and truncated detail/stdout/stderr. Report contains no witness source file itself; keep the witness beside the report to re-run.
 

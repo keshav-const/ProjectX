@@ -11,7 +11,6 @@ from pathlib import Path
 import platform
 import re
 import subprocess
-import sys
 import tarfile
 import tempfile
 import time
@@ -20,13 +19,12 @@ from typing import Callable, Literal
 from . import RUNNER_VERSION, SCHEMA_VERSION
 from .process import run_bounded
 from .snapshot import Snapshot, build_snapshot
+from .runtime import Runtime, local_runtime
 
 Status = Literal["pass", "assertion_failed", "error", "timeout"]
 Verdict = Literal["reproduced", "not_reproduced", "inconclusive"]
 MAX_WITNESS_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 12000
-TEST_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+$")
-HARNESS = Path(__file__).with_name("harness.py").resolve()
 
 
 @dataclass(frozen=True)
@@ -77,7 +75,7 @@ def resolve_commit(repo: Path, ref: str) -> str:
 
 
 def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: bytes,
-             test_id: str, timeout: float, cancelled: Callable[[], bool] | None = None) -> Observation:
+             test_id: str, timeout: float, runtime: Runtime, cancelled: Callable[[], bool] | None = None) -> Observation:
     started = time.monotonic()
     def observation(status: Status, **kwargs) -> Observation:
         return Observation(role, sha, attempt, status, round((time.monotonic() - started) * 1000), **kwargs)
@@ -90,7 +88,7 @@ def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: byt
             checkout = root / "checkout"
             checkout.mkdir()
             snapshot.extract(checkout)
-            test_path = root / "witness.py"
+            test_path = root / runtime.witness_filename
             test_path.write_bytes(witness)
             result_path = root / "result.json"
             home = root / "home"
@@ -100,7 +98,7 @@ def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: byt
             env = {"PATH": os.defpath, "HOME": str(home), "TMPDIR": str(root),
                    "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"}
             outcome = run_bounded(
-                [sys.executable, "-I", str(HARNESS), str(checkout), str(test_path), test_id, str(result_path)],
+                runtime.command(checkout, test_path, test_id, result_path),
                 cwd=checkout, env=env, timeout=timeout, cancelled=cancelled,
             )
             logs = {"stdout": outcome.stdout, "stderr": outcome.stderr}
@@ -131,15 +129,15 @@ def _observe(snapshot: Snapshot, sha: str, role: str, attempt: int, witness: byt
 
 def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
                 test_id: str, *, repeats: int = 2, timeout: float = 15,
-                trust_local_code: bool = False, cancelled: Callable[[], bool] | None = None) -> dict:
+                trust_local_code: bool = False, runtime_name: str = "python-unittest", cancelled: Callable[[], bool] | None = None) -> dict:
     if not trust_local_code:
         raise ValueError("Explicit trust is required for local code execution. Do not use untrusted repositories or witnesses.")
     if os.name != "posix":
         raise ValueError("The local runner currently supports POSIX (Linux/macOS) only.")
     if not 2 <= repeats <= 5 or not 0.1 <= timeout <= 120:
         raise ValueError("Repeats must be 2–5 and timeout must be 0.1–120 seconds")
-    if not TEST_ID.fullmatch(test_id):
-        raise ValueError("Select exactly one unittest method: Class.test_method")
+    runtime = local_runtime(runtime_name)
+    runtime.validate(test_id)
     repo = repo.resolve(strict=True)
     with witness_path.open("rb") as source:
         witness = source.read(MAX_WITNESS_BYTES + 1)
@@ -153,13 +151,14 @@ def investigate(repo: Path, known_good: str, suspect: str, witness_path: Path,
         good = build_snapshot(repo, good_sha, root / "good.tar")
         bad = build_snapshot(repo, suspect_sha, root / "suspect.tar")
         observations = [
-            _observe(snapshot, sha, role, attempt, witness, test_id, timeout, cancelled)
+            _observe(snapshot, sha, role, attempt, witness, test_id, timeout, runtime, cancelled)
             for attempt in range(1, repeats + 1)
             for role, sha, snapshot in (("known_good", good_sha, good), ("suspect", suspect_sha, bad))
         ]
     return {
         "schema_version": SCHEMA_VERSION,
         "runner_version": RUNNER_VERSION,
+        "runtime": {"name": runtime.name, "version": runtime.version},
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "execution_mode": "trusted_local_subprocess",
         "environment": {"python": platform.python_version(), "platform": platform.system(), "machine": platform.machine()},

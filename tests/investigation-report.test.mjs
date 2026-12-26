@@ -34,3 +34,29 @@ test("rejects duplicate attempts and mismatched commits", () => {
   assert.throws(() => parseInvestigationReport(value), /Malformed observation/);
 });
 test("rejects malformed input", () => assert.throws(() => parseInvestigationReport({}), /malformed/));
+
+function v11() {
+  const value = report();
+  const manifest = { archive_sha256: "d".repeat(64), archive_bytes: 10240, file_count: 1, file_bytes: 10, dependency_files: [] };
+  return {
+    ...value, schema_version: "1.1", runtime: { name: "node-typescript", version: "v24.24.0" },
+    witness: { ...value.witness, name: "witness.mts", test_id: "test_duplicate" },
+    input_manifests: { known_good: manifest, suspect: { ...manifest, archive_sha256: "e".repeat(64) } },
+  };
+}
+test("accepts v1.1 runtime and immutable input manifests", () => {
+  assert.equal(parseInvestigationReport(v11()).runtime.name, "node-typescript");
+});
+test("rejects missing manifests or incompatible runtime/test ID", () => {
+  const value = v11();
+  value.input_manifests.known_good.archive_sha256 = "broken";
+  assert.throws(() => parseInvestigationReport(value), /malformed/);
+  const invalid = v11();
+  invalid.runtime.name = "python-unittest";
+  assert.throws(() => parseInvestigationReport(invalid), /malformed/);
+});
+test("legacy reports do not display unvalidated added runtime metadata", () => {
+  const value = report();
+  value.runtime = { name: "made-up", version: {} };
+  assert.equal(parseInvestigationReport(value).runtime, undefined);
+});

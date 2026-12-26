@@ -129,3 +129,17 @@ Start with Python and TypeScript backend unit/integration regressions rather tha
 **Consequences:** Case-colliding trees, linked artifacts and large repos are explicitly rejected; submodules/export-ignore remain Git archive limitations. Only recognized root dependency descriptors are hashed separately (all archived files are covered by the archive digest). No dependencies are installed. Reports without the additive manifest remain legitimate Phase 1 reports. Archive failure is a preflight failure, not a confirmed result.
 
 **Validation:** Synthetic duplicate/traversal/link/collision/size/count cases and live differential tests verify exact Git archive hashes and fresh snapshots.
+
+## ADR-011 — Narrow native TypeScript runtime and report schema 1.1
+
+**Status:** Accepted · implemented for trusted local execution
+
+**Context:** TypeScript backend defects are a priority, but running project-supplied package scripts or installing dependencies is incompatible with an offline first adapter.
+
+**Decision:** Use a fixed runtime adapter contract. Python continues to select one unittest method; Node 24.12+ runs one explicitly selected exported `test_*` function from a standalone `.mts` witness via native erasable TypeScript and `node:assert/strict`. Await the function; a strict AssertionError with a witness stack frame yields a stable signature. Import/setup failures and unknown exports are errors. Runtime version is probed once, fixed harness commands are not selected by the model, and schema 1.1 records runtime and input manifests. Viewer accepts schema 1.0 reports without trusting unknown additive fields.
+
+**Alternatives:** Vitest/Jest/tsx support broader code but require package resolution, test-discovery configuration and dependency installation; `node --test` supports test files but a filter alone can accidentally select zero/multiple tests and TAP interpretation requires another contract. We deliberately select a single exported async function instead of claiming compatibility with arbitrary Node test suites. See [Node native TypeScript documentation](https://nodejs.org/learn/typescript/run-natively).
+
+**Consequences:** No tsconfig path aliases, JSX, enum transforms, type checking or npm install. Use native ESM-compatible `.mts`/`.ts` files and standard-library imports. No assertion in module setup can be classified as a reproduction. A trusted witness must await its asynchronous work, use assertions and not simply return a boolean. This is not yet an isolated Node runtime.
+
+**Validation:** Actual two-commit TypeScript test with async witness, unselected function, setup failure, top-level assertion and invalid selector; report tests for v1.0/v1.1 compatibility and manifest/runtime validation; TypeScript check and focused lint.

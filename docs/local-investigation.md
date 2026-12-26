@@ -62,3 +62,26 @@ The Node tests use native type stripping (Node 24+) without adding a test depend
 - Do not share reports containing sensitive stdout, stderr, or source references without review. Always keep the original witness bytes and commit IDs to rerun.
 
 **Never run arbitrary untrusted repositories or model-generated tests with this local engine.** It executes on your machine with the current user privileges; it is not a hosted sandbox. See [architecture](architecture-v2.md) and [decision log](../decision.md).
+
+## Trusted TypeScript runtime (Phase 2)
+
+Node 24.12+ can run erasable TypeScript natively; this adapter does not type-check or install packages. Create a standalone witness outside the repository. The engine copies it as `witness.mts` next to `checkout/`, so relative imports use the pinned tree:
+
+```ts
+import assert from "node:assert/strict";
+import { total } from "./checkout/billing.mts";
+
+export async function test_duplicate_item() {
+  assert.equal(total([5, 5]), 5);
+}
+```
+
+```sh
+python -m investigator --repo /path/to/trusted/repo \
+  --known-good <base-ref> --suspect <head-ref> \
+  --runtime node-typescript --witness /path/to/witness.mts \
+  --test-id test_duplicate_item --output .projectx/node-evidence.json \
+  --trust-local-code
+```
+
+Exactly one exported function is called and awaited. Use `node:assert/strict`; top-level import/setup errors, missing functions, timeouts and other errors are inconclusive. No Jest/Vitest discovery, tsconfig aliases, transpilation, package installs or assertions in background tasks. Schema 1.1 records the runtime version and both manifests; the viewer still imports schema 1.0. The Node adapter runs on the host, so it is **trusted local only**.

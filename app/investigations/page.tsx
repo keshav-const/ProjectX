@@ -51,10 +51,23 @@ export default function InvestigationsPage() {
               <div><dt className="text-xs text-fg-subtle">Known-good commit</dt><dd className="font-mono break-all">{report.known_good_commit}</dd></div>
               <div><dt className="text-xs text-fg-subtle">Suspect commit</dt><dd className="font-mono break-all">{report.suspect_commit}</dd></div>
               <div><dt className="text-xs text-fg-subtle">Witness</dt><dd className="font-mono break-all">{report.witness.test_id}</dd></div>
-              <div><dt className="text-xs text-fg-subtle">Environment</dt><dd>Python {report.environment.python} · {report.environment.platform} · {report.environment.machine}</dd></div>
+              <div><dt className="text-xs text-fg-subtle">Environment</dt><dd>{report.runtime ? `${report.runtime.name} ${report.runtime.version}` : `Python ${report.environment.python}`} · {report.environment.platform} · {report.environment.machine}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-fg-subtle">Witness SHA-256</dt><dd className="font-mono break-all">{report.witness.sha256}</dd></div>
             </dl>
           </section>
+          {report.input_manifests && (
+            <section className="rounded-lg border border-border bg-surface p-5 flex flex-col gap-3">
+              <h2 className="text-sm font-semibold">Pinned source inputs</h2>
+              {(["known_good", "suspect"] as const).map((role) => {
+                const manifest = report.input_manifests![role];
+                return <div key={role} className="text-xs flex flex-col gap-1">
+                  <span className="font-medium">{role === "known_good" ? "Known-good" : "Suspect"} · {manifest.file_count} files · {manifest.archive_bytes.toLocaleString()} archive bytes</span>
+                  <span className="font-mono break-all text-fg-muted">{manifest.archive_sha256}</span>
+                  {manifest.dependency_files.map((file) => <span key={file.path} className="text-fg-muted break-all">{file.path}: <code>{file.sha256}</code></span>)}
+                </div>;
+              })}
+            </section>
+          )}
           <section className="flex flex-col gap-3">
             <h2 className="text-sm font-semibold">Execution observations ({report.observations.length})</h2>
             {report.observations.map((observation) => (
