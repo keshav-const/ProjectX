@@ -1,6 +1,6 @@
 import { ALL_AGENTS, type Agent } from "@/agents";
 import type { Issue, IssueCategory } from "@/lib/schemas/issue";
-import { computeOverall, type OverallScores } from "@/lib/scoring";
+import { aggregateReviewScores, type OverallScores } from "@/lib/scoring";
 import { chunkFile, type Chunk } from "@/lib/chunker";
 import { emptyUsage, type TokenUsage } from "@/lib/openai";
 
@@ -29,7 +29,7 @@ interface FileInput {
 // Fan every (chunk, agent) pair through Promise.all. The p-limit wrapper inside
 // lib/openai.ts gates actual API concurrency, so this can be wide.
 //
-// Per-agent failure isolated: one failed call doesn't fail the whole analysis.
+// Collect individual errors for coverage. A failed required run blocks scoring.
 export async function runOrchestrator(
   files: FileInput[],
   agents: Agent[] = ALL_AGENTS,
@@ -76,7 +76,7 @@ export async function runOrchestrator(
               category: agent.category,
               chunkLineStart: job.chunk.lineStart,
               chunkLineEnd: job.chunk.lineEnd,
-              score: 10,
+              score: 0, // sentinel; incomplete reviews are rejected before persistence
               issues: [],
               error: err instanceof Error ? err.message : "Unknown agent error",
             }),
@@ -87,39 +87,7 @@ export async function runOrchestrator(
 
   const perFile = await Promise.all(jobs);
 
-  // Aggregate per-category score: line-count-weighted average across chunks.
-  // Larger chunks pull the score more — a 400-line file should outweigh a 50-line one.
-  const byCategory: Record<IssueCategory, { sum: number; weight: number }> = {
-    cleanCode: { sum: 0, weight: 0 },
-    performance: { sum: 0, weight: 0 },
-    security: { sum: 0, weight: 0 },
-    testing: { sum: 0, weight: 0 },
-    architecture: { sum: 0, weight: 0 },
-  };
-  for (const run of perFile) {
-    if (run.error) continue;
-    const weight = run.chunkLineEnd - run.chunkLineStart + 1;
-    byCategory[run.category].sum += run.score * weight;
-    byCategory[run.category].weight += weight;
-  }
-
-  const weightedAvg = (k: IssueCategory): number => {
-    const { sum, weight } = byCategory[k];
-    return weight === 0 ? 10 : Math.round(sum / weight);
-  };
-
-  const categoryScores = {
-    cleanCode: weightedAvg("cleanCode"),
-    performance: weightedAvg("performance"),
-    security: weightedAvg("security"),
-    testing: weightedAvg("testing"),
-    architecture: weightedAvg("architecture"),
-  };
-
-  const scores: OverallScores = {
-    ...categoryScores,
-    overall: computeOverall(categoryScores),
-  };
+  const scores = aggregateReviewScores(perFile);
 
   // Deduplicate issues: same (filePath, lineStart, title) reported in adjacent
   // chunks (e.g., a function spanning chunk boundary) can collide.

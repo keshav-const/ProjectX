@@ -61,6 +61,7 @@ export function IssueCard({
               {issue.lineEnd !== issue.lineStart ? `-${issue.lineEnd}` : ""}
             </span>
             <span>{categoryLabel[issue.category]}</span>
+            <span>AI finding · not reproduced</span>
             <span>~{issue.effortMinutes} min</span>
           </div>
         </div>
@@ -79,7 +80,7 @@ export function IssueCard({
               className="self-start inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover transition-colors"
             >
               <ExternalLink className="h-3 w-3" />
-              View on GitHub
+              View source on GitHub
             </a>
           )}
           <Section title="Why">

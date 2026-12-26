@@ -1,0 +1,89 @@
+# ProjectX decision log
+
+The log is append-only by convention. Each accepted decision records **context, choice, alternatives, consequences and validation**. Proposed decisions are not claims of implemented capabilities. Supersede rather than erase prior decisions. Link major implementation changes to the corresponding entry.
+
+## ADR-001 — Evolve ProjectX rather than start another reviewer
+
+**Status:** Accepted · V2 milestone 1 · 2026-12-26
+
+**Context:** V1 already has GitHub OAuth, repository analysis, specialist prompts, output schemas, token accounting, history, diff review and a Next.js UI. It reports model-generated hypotheses but does not establish runtime evidence.
+
+**Decision:** Preserve V1. Add a distinct investigation path that produces a repeatable witness (test + pinned inputs + observations), not another generic coding assistant. Begin with a local backend regression witness. Keep the existing review and investigation evidence separately labeled.
+
+**Alternatives:** Rewrite in Python (discard working UI/auth/history); add a sixth review agent (no experimental evidence); build a general autonomous coding agent (scope and verification risk). None addresses the immediate trust problem efficiently.
+
+**Consequences:** Two closely related workflows temporarily coexist. The backend investigator is a separate Python module; the UI imports evidence. No live GitHub-issued reproduction jobs or automatic fixes yet. Build on a feature branch; no history rewrite or co-author trailers.
+
+**Validation:** Existing TypeScript checks, focused tests, and a synthetic two-commit end-to-end reproduction.
+
+## ADR-002 — Fail closed for incomplete AI reviews
+
+**Status:** Accepted · implemented
+
+**Context:** A failed specialist run was excluded from the average, and an empty category defaulted to 10. This could manufacture excellent scores and false improvements in historical trends. Files that failed to fetch could also silently reduce coverage.
+
+**Decision:** Require valid scores from all scheduled specialist runs and at least one successful run in each required category. Incomplete reviews return an HTTP 502 with safe coverage counts (or file-fetch error) and no persisted numeric score. Existing issues explicitly read “AI finding · not reproduced.” Numeric scores remain review heuristics, not proof of correctness.
+
+**Alternatives:** Zero for missing data (punishes provider failures); impute scores (invented data); nullable partial scores and coverage-aware trends (better long-term but requires coordinated schema/UI migration). The conservative gate is compatible with existing stored score shapes.
+
+**Consequences:** Partial results are not saved; transient failures require retry. The existing file-selection cap and heuristic chunker remain unchanged and complete means complete *for the selected files*, not whole-repository correctness. Historical scores are not retroactively repaired; do not compare them as verified evidence.
+
+**Validation:** Node tests cover complete, empty, missing category, invalid scores and partial-failure scenarios.
+
+## ADR-003 — Immutable differential evidence before autonomous generation
+
+**Status:** Accepted · implemented locally
+
+**Context:** The same failure may be caused by a broken environment, import error or random flake. A failing test alone is not enough evidence of a regression.
+
+**Decision:** Resolve two local Git refs to immutable commits, extract fresh Git archives for each attempt, and use the exact same operator-supplied unittest bytes (SHA-256 recorded). Require the known-good commit to pass repeatedly and the suspect commit to fail the same assertion repeatedly (fingerprint includes test, witness line and exception message). Other outcomes are inconclusive; if both pass, classify as not reproduced. Test setup errors/timeouts are not defect confirmations. Each observation has a commit, attempt, duration, result and bounded textual output. Preserve the original witness separately for replay.
+
+**Alternatives:** LLM-as-judge only (unreliable); run one test on the suspect (no control); accept any nonzero exit code (confuses infrastructure errors and assertion failures); blind automatic patching (can mask the defect).
+
+**Consequences:** Deliberate narrowness: requires two commits and a hand-reviewed witness; Python standard-library tests only, no dependency install or Docker yet. Archive may omit submodules or export-ignored files; unsupported links fail explicitly. The result proves only the tested behavior under the recorded local environment, not the root cause or entire project safety. No model can directly set the verdict.
+
+**Validation:** Live local subprocesses across synthetic Git commits; positive and negative verdicts, repeated assertion signature, dirty checkout isolation, missing imports, timeout, trust gate and overwrite protection.
+
+## ADR-004 — Local-only execution now; isolated worker later
+
+**Status:** Accepted · local execution implemented; hosted sandbox deferred
+
+**Context:** Repository code and generated tests are executable, potentially malicious inputs. A Next.js server must never execute them on its own host. Docker is not available in the current environment.
+
+**Decision:** A deliberately explicit, trusted-local CLI on Linux/macOS using Python ≥3.12, subprocesses with no shell, temporary snapshots, minimal environment, timeout and bounded report excerpts. No network/API route runs arbitrary code, no repository cloning from the browser, no automatic dependency installation, and no secrets forwarded by the investigator. The local CLI does **not** enforce filesystem/network confinement and is not a security sandbox. Require operator acknowledgement and use only trusted commits/witnesses.
+
+**Alternatives:** Arbitrary commands in server routes (unsafe); Docker directly with privileged containers/host mounts (unsafe); managed isolated sandbox or microVM (appropriate hosted next stage but requires setup and security validation); pytest/Celery immediately (unnecessary dependency for first proof). Python stdlib suffices for the first witness adapter.
+
+**Consequences:** POSIX local development only, no hosted multi-tenant execution. Process output on disk is not hard-capped, only report excerpts are; untrusted workloads are out of scope. No broad network or disk security claim. Subsequent execution backend must enforce CPU, memory, disk, process-count, wall-clock, network and credential policies independently of model output.
+
+**Validation:** Trust-gate tests, timeouts, separate fresh archive per run. Hosted security tests are mandatory before any public execution endpoint.
+
+## ADR-005 — Keep existing web stack, use a separate Python investigation engine
+
+**Status:** Accepted · implemented boundary
+
+**Decision:** Next.js/TypeScript + existing Auth.js/MongoDB remain the control/UI plane. Python provides the experiment engine and future AI tool adapters. This milestone uses no additional Python packages and no new persistent database. Evidence is a versioned JSON artifact; browser parsing recomputes verdict consistency without uploading content. Local report import is not signed or authenticated.
+
+**Alternatives:** Full stack migration to FastAPI/PostgreSQL (cost and regressions); all-TypeScript engine (viable and familiar but Python offers strong future evaluation/testing libraries); direct Python/Node process coupling on Vercel (unsafe and awkward); persist arbitrary logs in MongoDB immediately (privacy and retention risk). Defer service integration until the execution boundary is designed.
+
+**Consequences:** Cross-language contract tests matter. Local report viewer validates shape and attempt identities; this is syntactic and logical validation, not proof of provenance. Build-time model initialization is deferred so the offline report viewer needs no model credentials.
+
+**Validation:** Node report parser tests and Python engine tests; open an actual generated report using the Investigations UI.
+
+## ADR-006 — Hosted investigation API and execution infrastructure (proposed)
+
+**Status:** Proposed, not implemented
+
+**Context:** For GitHub issue → AI-generated witness → execution, investigations will outlive HTTP requests and must survive retries and worker failures safely.
+
+**Candidate design:** FastAPI service with Pydantic versioned contracts; separate durable job state and queue (Redis + Celery is a candidate), existing MongoDB for product state, artifact storage with content hashes and owner checks, sandbox adapter (managed microVM/isolated VM, or rootless sandbox subject to threat model), OpenTelemetry spans. Use single-agent bounded planning and explicit tools before adding specialist agents. Add signed GitHub App webhooks with least privilege and commit-pinned source acquisition.
+
+**Alternatives to evaluate:** BullMQ with a TypeScript control plane; Temporal for durable workflow semantics; PostgreSQL for transactional job state vs MongoDB; E2B/Daytona vs self-hosted microVM; TypeScript compiler API vs Tree-sitter for cross-file indexing; hosted vs local embeddings. Measure operational cost, recovery semantics, security and latency before accepting. Do not add frameworks solely for ATS keywords.
+
+**Acceptance gates:** Authenticated job ownership; no arbitrary host execution; immutable snapshots and witness manifests; bounded resource usage; cancel/retry/idempotency; signed or server-owned evidence; independent verifier; benchmark on held-out public issues with no future-fix leakage.
+
+## ADR-007 — Benchmark first, then expand scope (proposed)
+
+**Status:** Proposed
+
+Start with Python and TypeScript backend unit/integration regressions rather than browser testing, every language or autonomous fixing. Build a held-out corpus of real issue/commit pairs plus synthetic seeded defects; prevent the planner from seeing future fixes. Track reproduction success, false confirmations, inconclusive rate, median cost/time and user acceptance. Compare deterministic baseline, single LLM planner and bounded iterative agent. Avoid measuring code quality by number of AI findings. Keep automatic patches opt-in and require the same witness to pass plus existing regression checks.

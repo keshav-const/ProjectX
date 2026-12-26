@@ -2,9 +2,12 @@ import OpenAI from "openai";
 import pLimit from "p-limit";
 import pRetry, { AbortError } from "p-retry";
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+// The evidence viewer and build must not require model credentials. Initialize
+// only when an authenticated review actually makes a model request.
+let client: OpenAI | undefined;
+function getClient(): OpenAI {
+  return (client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+}
 
 // Module-level concurrency limiter. Every OpenAI call goes through this gate so a
 // single repo analysis can't blow the rate limit no matter how many agents/files
@@ -101,7 +104,7 @@ export async function chat({
 }: ChatArgs): Promise<string> {
   const response = await limit(() =>
     withRetry(() =>
-      client.chat.completions.create({
+      getClient().chat.completions.create({
         model,
         temperature,
         store: false,
@@ -128,7 +131,7 @@ export async function chatJson<T>({
 }: ChatJsonArgs): Promise<T> {
   const response = await limit(() =>
     withRetry(() =>
-      client.chat.completions.create({
+      getClient().chat.completions.create({
         model,
         temperature,
         store: false,

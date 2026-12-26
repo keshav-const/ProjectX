@@ -40,3 +40,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ProjectX V2 Python investigator
+__pycache__/
+*.py[cod]
+.venv/
+.projectx/

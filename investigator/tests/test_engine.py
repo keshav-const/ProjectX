@@ -1,0 +1,116 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from investigator.engine import Observation, classify, investigate
+
+
+class VerdictTests(unittest.TestCase):
+    def test_mixed_signatures_or_flaky_failures_are_inconclusive(self):
+        good = [Observation("known_good", "a" * 40, i, "pass", 1) for i in (1, 2)]
+        for second in (
+            Observation("suspect", "b" * 40, 2, "assertion_failed", 1, "different"),
+            Observation("suspect", "b" * 40, 2, "pass", 1),
+            Observation("suspect", "b" * 40, 2, "timeout", 1),
+        ):
+            first = Observation("suspect", "b" * 40, 1, "assertion_failed", 1, "same")
+            self.assertEqual(classify(good + [first, second], 2), "inconclusive")
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.repo = root / "fixture"
+        self.repo.mkdir()
+        self.witness = root / "witness.py"
+        self.git("init", "-q")
+        self.git("config", "user.name", "ProjectX test fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.good = self.commit(
+            "def total(items):\n    return sum(dict.fromkeys(items))\n"
+        )
+        self.bad = self.commit("def total(items):\n    return sum(items)\n")
+        self.other_good = self.commit(
+            "# another implementation\ndef total(items):\n    return sum(set(items))\n"
+        )
+        self.broken = self.commit("raise RuntimeError('fixture import failure')\n")
+        self.witness.write_text(
+            "import unittest\nfrom billing import total\n"
+            "class BillingTest(unittest.TestCase):\n"
+            "    def test_duplicate_item(self):\n"
+            "        self.assertEqual(total([5, 5]), 5)\n",
+            encoding="utf-8",
+        )
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, source):
+        (self.repo / "billing.py").write_text(source, encoding="utf-8")
+        self.git("add", "billing.py")
+        self.git("commit", "-qm", "Fixture revision")
+        return self.git("rev-parse", "HEAD")
+
+    def run_case(self, suspect, **kwargs):
+        return investigate(self.repo, self.good, suspect, self.witness,
+                           "BillingTest.test_duplicate_item", trust_local_code=True, **kwargs)
+
+    def test_differential_witness_produces_reproducible_evidence(self):
+        # Dirty checkout must not affect commit-pinned snapshots.
+        (self.repo / "billing.py").write_text("raise ValueError('dirty checkout')\n", encoding="utf-8")
+        report = self.run_case(self.bad)
+        self.assertEqual(report["verdict"], "reproduced")
+        self.assertEqual(report["known_good_commit"], self.good)
+        self.assertEqual(report["suspect_commit"], self.bad)
+        self.assertEqual(report["witness"]["sha256"], hashlib.sha256(self.witness.read_bytes()).hexdigest())
+        self.assertEqual([o["status"] for o in report["observations"]],
+                         ["pass", "assertion_failed", "pass", "assertion_failed"])
+        failures = [o for o in report["observations"] if o["role"] == "suspect"]
+        self.assertEqual(failures[0]["failure_signature"], failures[1]["failure_signature"])
+        self.assertIn("10 != 5", failures[0]["detail"])
+        self.assertIn("dirty checkout", (self.repo / "billing.py").read_text())
+
+    def test_pass_on_both_commits_is_not_reproduced(self):
+        self.assertEqual(self.run_case(self.other_good)["verdict"], "not_reproduced")
+
+    def test_import_error_is_not_a_confirmed_defect(self):
+        report = self.run_case(self.broken)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertTrue(any(o["status"] == "error" for o in report["observations"]))
+
+    def test_timeout_is_inconclusive(self):
+        self.witness.write_text(
+            "import unittest, time\nclass BillingTest(unittest.TestCase):\n"
+            "    def test_duplicate_item(self):\n        time.sleep(2)\n", encoding="utf-8")
+        report = self.run_case(self.bad, timeout=0.2)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertTrue(all(o["status"] == "timeout" for o in report["observations"]))
+
+    def test_never_executes_without_explicit_trust(self):
+        with self.assertRaisesRegex(ValueError, "Explicit trust"):
+            investigate(self.repo, self.good, self.bad, self.witness, "BillingTest.test_duplicate_item")
+
+    def test_same_commit_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "same commit"):
+            self.run_case(self.good)
+
+    def test_cli_writes_report_and_refuses_overwrite(self):
+        report_path = Path(self.temp.name) / "report.json"
+        command = [sys.executable, "-m", "investigator", "--repo", str(self.repo),
+                   "--known-good", self.good, "--suspect", self.bad,
+                   "--witness", str(self.witness), "--test-id", "BillingTest.test_duplicate_item",
+                   "--output", str(report_path), "--trust-local-code"]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(report_path.read_text())["verdict"], "reproduced")
+        original = report_path.read_bytes()
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(report_path.read_bytes(), original)

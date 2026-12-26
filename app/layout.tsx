@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Code Reviewer",
-  description: "Multi-agent code review with per-contributor behavior insights.",
+  title: "ProjectX – Verified Software Intelligence",
+  description: "AI code review and commit-pinned differential investigation evidence.",
 };
 
 export default function RootLayout({

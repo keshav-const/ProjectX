@@ -8,9 +8,9 @@ import {
   type GitHubAuth,
 } from "@/lib/github";
 import { ALL_REVIEWABLE_EXTENSIONS, isTestFile } from "@/lib/languages";
-import { runOrchestrator, type FileAgentRun } from "@/lib/orchestrator";
+import { runOrchestrator, type FileAgentRun, type RepoAnalysisResult } from "@/lib/orchestrator";
 import type { Issue } from "@/lib/schemas/issue";
-import type { OverallScores } from "@/lib/scoring";
+import { IncompleteReviewError, type OverallScores } from "@/lib/scoring";
 import type { TokenUsage } from "@/lib/openai";
 import { connectMongo } from "@/lib/mongo";
 import { Repo } from "@/models/Repo";
@@ -177,17 +177,28 @@ export async function POST(request: Request) {
   const ready = fileContents.filter(
     (x): x is NonNullable<typeof x> => x !== null,
   );
-  if (ready.length === 0) {
+  if (ready.length === 0 || filesSkipped.length > 0) {
     return Response.json(
-      { error: "Could not fetch any file contents.", filesSkipped },
+      { error: "Review incomplete: not all selected source files could be retrieved. No score was published.", filesSkipped },
       { status: 502 },
     );
   }
 
-  // Run 5 agents over the head-state of changed files.
-  const { scores, issues, perFile, tokenUsage } = await runOrchestrator(
-    ready.map((r) => ({ path: r.file.path, content: r.content })),
-  );
+  let result: RepoAnalysisResult;
+  try {
+    result = await runOrchestrator(
+      ready.map((r) => ({ path: r.file.path, content: r.content })),
+    );
+  } catch (err) {
+    if (err instanceof IncompleteReviewError) {
+      return Response.json(
+        { error: err.message, coverage: err.coverage },
+        { status: 502 },
+      );
+    }
+    throw err;
+  }
+  const { scores, issues, perFile, tokenUsage } = result;
   const filesAnalyzed = ready.map((r) => r.file);
 
   // Persist as analysisType=diff. Doesn't pollute the trend chart.

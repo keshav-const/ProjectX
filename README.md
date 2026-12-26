@@ -1,6 +1,25 @@
-# AI Code Reviewer Agent
+# ProjectX — Verified Software Intelligence
 
-Multi-agent code-review system. Sign in with GitHub → pick a repo → five specialist AI agents (clean code, performance, security, testing, architecture) review every file in parallel and produce structured, actionable issues with file paths, line numbers, root cause, fix steps, and drop-in suggested code.
+ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. The first milestone is a **trusted-local**, commit-pinned differential unittest engine with repeatable observations and a browser-only evidence viewer. It does not yet generate tests autonomously, run untrusted repositories in a sandbox, or execute code from web requests.
+
+- [Local investigator quickstart](docs/local-investigation.md)
+- [Architecture and evidence contract](docs/architecture-v2.md)
+- [Technical decisions and alternatives](decision.md)
+- [V2 roadmap and acceptance gates](docs/roadmap-v2.md)
+
+### Try the V2 evidence workflow
+
+```sh
+python -m investigator.demo --output .projectx/demo.json
+npm ci
+npm run dev
+```
+
+Open `/investigations` and import the generated report. Use Python 3.12+ and Node.js 24+ on Linux/macOS. The demo executes actual original synthetic tests and uses no API credentials. The local runner is **not a security sandbox**.
+
+## Existing reviewer (V1)
+
+Multi-agent code-review system. Sign in with GitHub → pick a repo → five specialist AI agents (clean code, performance, security, testing, architecture) review selected source files in parallel and produce structured, actionable issues with file paths, line numbers, root cause, fix steps, and drop-in suggested code.
 
 Plus:
 
@@ -35,7 +54,7 @@ Orchestrator (lib/orchestrator.ts)
 5 Specialist Agents (agents/*)   ← each: own system prompt, strict JSON schema,
    │                                 returns score + Issue[] in its domain only
    ▼
-Score aggregation (lib/scoring.ts) ← weighted overall
+Coverage gate + score aggregation (lib/scoring.ts) ← weighted overall; incomplete runs rejected
 Issue dedup
    ▼
 MongoDB persist → response → UI

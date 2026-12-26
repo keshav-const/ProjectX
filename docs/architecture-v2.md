@@ -1,0 +1,72 @@
+# ProjectX V2 architecture and implementation status
+
+## Product goal
+
+Provide verifiable evidence of software regressions, especially AI-generated backend changes. The human-facing product answers: **what failed, under which commit, with what reproducible test, and what remains uncertain?**
+
+## Current execution path (milestone 1)
+
+```mermaid
+flowchart LR
+  A[Trusted local repo + two Git refs] --> B[Resolve commit IDs]
+  W[Operator-authored unittest] --> C[Hash witness bytes]
+  B --> D[Fresh git archives]
+  C --> E[Separate subprocess per attempt]
+  D --> E
+  E --> F[Structured observations]
+  F --> G[Deterministic verdict]
+  G --> H[Versioned JSON report]
+  H --> I[Next.js local file viewer]
+```
+
+The original reviewer remains independent:
+GitHub auth and repository selection → selected source files → five LLM specialist calls → strict output + coverage gate → scores and hypotheses → MongoDB history. An incomplete selection due to fetch failure or failed required model run returns 502 without persisting a score. The original cap is still a sample, not a full graph. Model findings are explicitly not reproduced.
+
+### Modules and ownership
+
+| Path | Responsibility |
+|---|---|
+| `lib/scoring.ts` | Validate selected review coverage; aggregate weighted scores only when complete |
+| `lib/orchestrator.ts` | Existing parallel specialist orchestration; defer scoring to coverage gate |
+| `app/api/analyze*/route.ts` | Preserve existing authorization; handle incomplete review safely |
+| `investigator/engine.py` | Resolve commits, snapshot, execute repeated witness, classify evidence |
+| `investigator/harness.py` | Run exactly one unittest method; distinguish pass, assertion failure, other errors |
+| `investigator/__main__.py` | Explicitly trusted local CLI; write report once |
+| `investigator/demo.py` | Generate original synthetic repo and execute actual differential witness |
+| `lib/investigationReport.ts` | Validate imported report and recalculate verdict consistency |
+| `app/investigations/page.tsx` | Client-only report inspection; no upload, code execution or automatic trust |
+| `tests/`, `investigator/tests/` | Deterministic regression and integration tests |
+
+### Evidence contract (schema 1.0)
+
+A report identifies the two resolved commit IDs, witness name/test ID/SHA-256, runner and schema versions, Python version/OS/architecture, configured repeats and timeout, timestamp, verdict and observations. Each observation identifies its role, commit, attempt, measured wall time (including archive setup), status, assertion signature or null, and truncated detail/stdout/stderr. Report contains no witness source file itself; keep the witness beside the report to re-run.
+
+- `reproduced`: all known-good attempts pass; all suspect attempts fail at the same asserted witness line with the same error type/message. Minimum two attempts per side.
+- `not_reproduced`: all attempts on both sides pass.
+- `inconclusive`: all other outcomes (environment/setup failures, skipped tests, timeouts, flaky or different assertions, baseline failure).
+
+This is a narrow differential observation. It does not establish the exact offending line, causal patch or general code correctness. A locally imported report can be edited by its owner; the viewer checks consistency, not cryptographic origin.
+
+### Security and deployment boundaries
+
+Local runner: only explicitly trusted, locally present Git repositories and witness files. POSIX subprocesses are **not an OS sandbox**. Network and host filesystem remain accessible to code, and filesystem/disk quotas are not enforced. No LLM-generated source is automatically executed. The subprocess receives a minimized environment but can still access host resources; run it only where this is acceptable. No public execution endpoint. Review report logs before sharing; they may contain code or sensitive strings.
+
+Existing review still sends repository code to the model provider with the existing authorization and privacy model. Do not grant new permissions for the V2 local viewer. Future hosted execution requires its own isolation policy, no host mounts, scoped credentials, signed artifacts, SSRF/egress controls, rate/tenant limits, quotas, cancellation, and a threat model covering dependency scripts and repository prompt injection. Secrets must never be handed to the model or sandbox.
+
+## Target architecture (not yet implemented)
+
+```mermaid
+flowchart TD
+  A[Next.js GitHub Issue / PR intake] --> B[Authenticated investigation API]
+  B --> C[Durable job state + scheduler]
+  C --> D[Commit-pinned source + symbol index]
+  D --> E[Bounded LLM hypothesis planner]
+  E --> F[Witness generation]
+  F --> G[Isolated execution adapter]
+  G --> H[Independent deterministic validator]
+  H -->|Retry within budget| E
+  H --> I[Content-addressed evidence]
+  I --> J[Investigation timeline]
+```
+
+See [decision.md](../decision.md) for choices and alternatives; [roadmap](roadmap-v2.md) for release gates.
