@@ -231,3 +231,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** The image is experimental and not a signed/pinned production release. Base digests recorded by each validation run permit repeatability; moving provisioning tags may resolve differently on later runs. No secrets, private repo content or arbitrary user code in CI. No cloud account or paid runner provisioned.
 
 **Validation:** Shell syntax checked, provisioning correctly refused to run in this workspace, and live test discovery reports skips when the image is absent. The real run must be observed separately. See [gVisor installation](https://gvisor.dev/docs/user_guide/install/) and [Docker multi-stage builds](https://docs.docker.com/build/building/multi-stage/).
+
+## ADR-018 — Credential-free live validation workflow
+
+**Status:** Workflow prepared for the feature branch; verify GitHub acceptance and actual job outcome before claiming security validation.
+
+**Context:** The prior mock/temporary-directory tests cannot establish real gVisor enforcement. ProjectX is public and can use a standard ephemeral Linux GitHub-hosted runner rather than a persistent, privileged application host.
+
+**Decision:** A branch- and path-filtered GitHub Actions job runs only on `keshav-const/ProjectX:projectx-v2` pushes, never on untrusted PRs. Fetch the exact public commit without an access token, give the job zero repository token permissions, use the guarded provisioning script, execute the real synthetic suite and check the labeled inventory. Set a bounded job timeout and concurrency group. No private repositories, secrets, generated AI code, or production infrastructure. Do not assume GitHub permits a connector to create or update workflow files.
+
+**Alternatives:** A protected manually operated Linux VM is equally valid, but requires operator access. A workflow on default branch or PRs unnecessarily exposes privileged test commands to unrelated events. Using the existing public source URL avoids adding a third-party checkout action or leaving credentials in Git config.
+
+**Consequences:** Workflow runs are environment-specific, and initial failures are useful evidence. Even passing these probes does not certify multi-tenant isolation. If GitHub rejects workflow modification, keep a copy as an activation template and require the owner to install it through their authorized workflow-editing path.
+
+**Validation:** YAML structure and scripts checked locally. Job logs and final conclusion must be inspected, not inferred from the commit.

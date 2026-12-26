@@ -1,0 +1,43 @@
+name: Phase 2 runsc validation
+on:
+  push:
+    branches: [projectx-v2]
+    paths:
+      - ".github/workflows/runsc-validation.yml"
+      - "infra/runsc/**"
+      - "investigator/**"
+permissions: {}
+concurrency:
+  group: projectx-runsc-validation
+  cancel-in-progress: true
+jobs:
+  dedicated-synthetic-checks:
+    if: github.repository == 'keshav-const/ProjectX' && github.ref == 'refs/heads/projectx-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public commit without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git fetch --no-tags --depth=1 https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Provision signed runsc and record immutable image
+        shell: bash
+        run: bash infra/runsc/provision-ci.sh
+      - name: Execute real sandbox probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PROJECTX_LIVE_SANDBOX_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 -m unittest investigator.tests.test_sandbox_live -v
+      - name: Inspect labeled container inventory
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker container ls --all --filter label=io.projectx.ephemeral=investigation
+          test -z "$(docker container ls --all --filter label=io.projectx.ephemeral=investigation --format '{{.ID}}')"
