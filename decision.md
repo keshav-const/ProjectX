@@ -397,3 +397,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Static indexing is explicit operator work; private source is stored locally and requires deployment-specific privacy/retention policy. No code execution. SSE streams close after roughly 15 seconds and clients reconnect with the last event ID. Full distributed tracing and production event delivery remain separate.
 
 **Validation:** API integration verifies exact revision mapping, wrong-owner/revoked access refusal, content-addressed retrieval and SSE terminal/cursor replay. No real App credentials are configured.
+
+## ADR-032 — Next.js authenticated server-side service bridge
+
+**Decision:** Keep Auth.js browser authentication, expose a narrow fixed-operation Next.js BFF route and mint a fresh short-lived service assertion using only the authenticated user ID. Validate loopback HTTP or HTTPS destination, reject arbitrary forwarding, require same-origin mutations and bounded JSON submission, forward only idempotency and event cursor headers, disable caching and redirects. Do not pass browser OAuth credentials or the service signing secret.
+
+**Alternatives:** Direct browser-to-FastAPI calls require standalone browser auth/CORS and expose service topology; passing the user's GitHub OAuth token violates separation; generic reverse proxy makes arbitrary upstream endpoints reachable. The narrow server bridge preserves the existing login and service isolation.
+
+**Consequences:** Internal service URL and shared secret are server-only deployment configuration. The old V1 Auth.js OAuth-token exposure is separate technical debt. Production needs TLS/private routing, deployment-specific origin config and service identity review.
+
+**Validation:** TypeScript tests verify actual interoperability with Python token verification and exact route/origin allowlists; production build and authenticated live deployment checks remain separate.
