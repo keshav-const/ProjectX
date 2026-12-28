@@ -367,3 +367,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** OAuth API polling, shared global PAT, automatic execution on PR events. The latter is prohibited until security acceptance. Future ownership synchronization/revocation and delivery retention require dedicated work.
 
 **Validation:** Synthetic signed and tampered delivery tests, replay across delivery IDs, unauthorized installation and fork rejection, owner-isolated inbox and no executable job created. Official protocol: https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries.
+
+## ADR-029 — Read-only GitHub App acquisition by pinned commit and Git blob identity
+
+**Decision:** Use operator-held GitHub App credentials to mint RS256 app assertions and repository-scoped contents-read installation tokens. Fetch repository metadata, exact full commit SHA, recursive tree and bounded source blobs through the fixed GitHub API origin without redirects. Check repository ID, commit/tree identities, truncation and blob size/hash (Git object SHA-1). Select bounded UTF-8 Python/TypeScript files, never clone or execute source; record skipped supported files. Keep private key and token out of job data and logs.
+
+**Alternatives:** Cloning via Git can support full history but adds checkout/filter/configuration and credential lifecycle complexity; tarball downloads require safe archive and redirect handling; broad PAT risks excessive permissions. Separate static read-only source acquisition from execution and keep operator approval explicit.
+
+**Consequences:** A selective index is not full repository coverage; maximum 80 files, 96 KiB each, 768 KiB total, 10,000 tree entries. Forks, unsupported files and truncated trees are not accepted as complete inputs. GitHub App credentials and actual installation have not been configured. This adapter is exercised against mock HTTP responses, not claimed as live GitHub authentication. Production needs acquisition quotas, timeout/retention and revocation review.
+
+**Validation:** Mock transport checks requested repository scope, read-only permissions, pinned URLs, exact blob hashes, rejected mutable refs, truncated trees and corrupt bytes. Protocol reference: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app.
