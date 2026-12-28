@@ -6,6 +6,8 @@ on:
       - ".github/workflows/runsc-validation.yml"
       - "infra/runsc/**"
       - "investigator/**"
+      - "investigation_service/**"
+      - "requirements-service.txt"
 permissions: {}
 concurrency:
   group: projectx-runsc-validation
@@ -36,6 +38,13 @@ jobs:
           set -euo pipefail
           [[ "$PROJECTX_LIVE_SANDBOX_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
           python3 -m unittest investigator.tests.test_sandbox_live -v
+      - name: Validate isolated service worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/projectx-service-venv
+          /tmp/projectx-service-venv/bin/python -m pip install -r requirements-service.txt
+          /tmp/projectx-service-venv/bin/python -m unittest investigation_service.tests.test_worker_runsc_live -v
       - name: Inspect labeled container inventory
         if: always()
         shell: bash

@@ -2,6 +2,9 @@
 import re
 import os
 import asyncio
+import logging
+import time
+import uuid
 import json
 from typing import Literal
 from pathlib import Path
@@ -19,6 +22,7 @@ from .store import Store, Conflict, NotFound
 
 IDEMPOTENCY = re.compile(r"[A-Za-z0-9_-]{8,128}")
 MAX_BODY = 4096
+log=logging.getLogger(__name__)
 
 async def bounded_body(request: Request, limit=MAX_BODY):
     body=bytearray()
@@ -35,6 +39,17 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
     inbox=Inbox(store,github_grants or [],webhook_secret)
     indexes=IndexStore(inbox,artifacts)
     app=FastAPI(title="ProjectX internal investigation API",version="1.0",docs_url=None,redoc_url=None,openapi_url=None)
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next):
+        request_id=uuid.uuid4().hex
+        started=time.monotonic()
+        response=await call_next(request)
+        response.headers["X-Request-ID"]=request_id
+        route=getattr(request.scope.get("route"),"path","unmatched")
+        log.info("api_request id=%s method=%s route=%s status=%d elapsed_ms=%d",
+                 request_id,request.method,route,response.status_code,(time.monotonic()-started)*1000)
+        return response
 
     def identity(authorization: str | None=Header(default=None)) -> str:
         if not authorization or not authorization.startswith("Bearer "):
@@ -63,7 +78,7 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
         body=await bounded_body(request)
         try: specification=JobRequest.model_validate_json(body)
         except ValidationError: raise HTTPException(422,"Invalid or unsupported job specification") from None
-        job,created=store.create(owner,idempotency_key,specification)
+        job,created=await asyncio.to_thread(store.create,owner,idempotency_key,specification)
         return JSONResponse(job.model_dump(),status_code=202 if created else 200)
 
     @app.get("/v1/jobs",response_model=list[JobView])
@@ -123,7 +138,7 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
                       x_github_delivery: str=Header(default=""), x_github_event: str=Header(default="")):
         if webhook_secret is None: raise HTTPException(404,"GitHub intake disabled")
         data=await bounded_body(request,256*1024)
-        try: item,created=inbox.accept(data,x_hub_signature_256,x_github_delivery,x_github_event)
+        try: item,created=await asyncio.to_thread(inbox.accept,data,x_hub_signature_256,x_github_delivery,x_github_event)
         except PermissionError: raise HTTPException(403,"Webhook or repository not authorized") from None
         except ValueError: raise HTTPException(422,"Unsupported or malformed event") from None
         return JSONResponse({"accepted":item is not None,"new":created},status_code=202)

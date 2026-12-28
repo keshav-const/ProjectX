@@ -22,7 +22,7 @@ import { total } from './checkout/payments.mts';
 export function test_duplicate_payment() { assert.equal(total([['a',500],['a',500],['b',500]]),1000); }
 """
 
-def execute_fixture(request: JobRequest,cancelled):
+def execute_fixture(request: JobRequest,cancelled,*,sandbox_image_id=None,sandbox_state_dir=None):
     with tempfile.TemporaryDirectory(prefix="projectx-service-fixture-") as folder:
         root=Path(folder); repo=root/"repo";repo.mkdir()
         home=root/"home";home.mkdir()
@@ -44,4 +44,5 @@ def execute_fixture(request: JobRequest,cancelled):
         baseline,suspect=commit(good),commit(bad)
         path=root/witness_name;path.write_text(witness,encoding="utf-8")
         return investigate(repo,baseline,suspect,path,test_id,repeats=request.repeats,
-                           timeout=request.timeout_seconds,trust_local_code=True,runtime_name=runtime,cancelled=cancelled)
+                           timeout=request.timeout_seconds,trust_local_code=True,runtime_name=runtime,cancelled=cancelled,
+                           sandbox_image_id=sandbox_image_id,sandbox_state_dir=sandbox_state_dir)

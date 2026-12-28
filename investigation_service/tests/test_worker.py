@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from investigator.sandbox import SandboxError
 from fastapi.testclient import TestClient
 from investigation_service.api import create_app
 from investigation_service.auth import issue
@@ -60,3 +62,17 @@ class WorkerTests(unittest.TestCase):
         run_one(self.store,Artifacts(self.root),executor=cancel)
         self.assertEqual(self.store.get("alice",job.id).status,"cancelled")
         self.assertEqual(list((self.root/"artifacts").glob("*.json")),[])
+
+    def test_isolation_unavailable_never_claims_or_falls_back(self):
+        job,_=self.store.create("alice","isolated",JobRequest(fixture="payment-python"))
+        with patch("investigation_service.worker.DockerRunsc",side_effect=SandboxError("missing")):
+            with self.assertRaises(SandboxError):run_worker(self.root,once=True,sandbox_image_id="sha256:"+"a"*64)
+        self.assertEqual(self.store.get("alice",job.id).status,"queued")
+
+    def test_isolation_error_stops_worker_without_verdict(self):
+        job,_=self.store.create("alice","isolation-error",JobRequest(fixture="payment-python"))
+        def failure(*args):raise SandboxError("boundary failed")
+        with self.assertRaises(SandboxError):run_one(self.store,Artifacts(self.root),executor=failure)
+        result=self.store.get("alice",job.id)
+        self.assertEqual(result.error_code,"sandbox_unavailable")
+        self.assertIsNone(result.verdict)

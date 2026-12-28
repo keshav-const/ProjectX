@@ -417,3 +417,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** UI requires existing Auth.js credentials plus internal service setup; if absent, local evidence import still works. No user source execution or live GitHub installation is enabled by the UI. Browser-authenticated manual QA remains necessary before deployment.
 
 **Validation:** Typecheck and focused lint on the bridge/dashboard, Node report/bridge tests, Python service end-to-end worker tests and production build.
+
+## ADR-034 — Opt-in isolated service worker and bounded diagnostics
+
+**Decision:** Keep compiled-in fixtures as the only executable job inputs. A dedicated operator may configure an immutable sandbox image ID for the service worker, using the same Phase 2 worker-state directory as all controllers for the daemon. Preflight and journal checks occur before claims; isolation or cleanup failure stops scheduling without fallback. Extend the disposable live workflow with actual queued isolated Python and TypeScript fixture results. Log request IDs, method, route template, status and elapsed time; omit bodies, query terms and credentials. Move synchronous store writes off the FastAPI event loop.
+
+**Alternatives:** Always local execution would not exercise the integration with Phase 2; always requiring Docker would prevent offline development and would not itself certify security. Fully distributed OpenTelemetry, metrics collection and production worker deployment require operational choices of their own.
+
+**Consequences:** Default worker runs trusted synthetic fixtures locally; configured candidate runs these only in gVisor. No arbitrary code or public execution. Request logs are metadata-only and SSE timing measures stream creation rather than full duration. Separate storage, worker health monitoring, retention and production readiness remain open.
+
+**Validation:** Local tests assert isolation failure before claim and no fallback after a boundary error. Opt-in real test validates both queue-to-gVisor report pipelines on the disposable CI worker; actual CI result must be inspected before claiming live success.

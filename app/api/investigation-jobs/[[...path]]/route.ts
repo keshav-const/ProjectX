@@ -51,6 +51,8 @@ async function proxy(request: Request, {params}: Context) {
     const result=await fetch(origin+path,{method:request.method,headers,body,cache:"no-store",redirect:"error",
       signal:AbortSignal.any([request.signal,AbortSignal.timeout(stream?25000:12000)])});
     const outgoing=new Headers({"Cache-Control":"no-store","Content-Type":result.headers.get("content-type")??"application/json"});
+    const requestId=result.headers.get("x-request-id");
+    if (requestId && /^[a-f0-9]{32}$/.test(requestId)) outgoing.set("X-Request-ID",requestId);
     const digest=result.headers.get("x-artifact-sha256");
     if (digest && /^[a-f0-9]{64}$/.test(digest)) outgoing.set("X-Artifact-SHA256",digest);
     if (stream) outgoing.set("X-Accel-Buffering","no");

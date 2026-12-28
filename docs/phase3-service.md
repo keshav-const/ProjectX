@@ -58,3 +58,9 @@ GET /v1/jobs/{id}/stream delivers persisted transition events with sequence IDs,
 Set server-only PROJECTX_SERVICE_URL (e.g. http://127.0.0.1:8001) and the identical PROJECTX_SERVICE_SECRET in Next.js, along with existing Auth.js settings. If behind a reverse proxy, set PROJECTX_WEB_ORIGIN to the exact trusted web origin for mutation checks. Never prefix these secrets with NEXT_PUBLIC_. The BFF uses the session's internal user ID for a short-lived service assertion and maps fixed job, event, artifact and inbox/context calls; no generic proxy or browser service token.
 
 On /investigations, sign in through the existing GitHub login to submit approved fixtures, select a job, inspect persisted transition history, cancel/retry and open evidence. The browser verifies evidence SHA-256 and report consistency. The GitHub context panel loads the owner's webhook inbox and searches indexed base/head revisions. Local JSON import remains available without the service.
+
+## Optional isolated fixture worker
+
+On the previously validated dedicated Linux worker, set PROJECTX_SERVICE_SANDBOX_IMAGE_ID to an operator-provisioned immutable local image ID. PROJECTX_SERVICE_SANDBOX_STATE_DIR optionally selects the shared persistent Phase 2 journal (default ~/.projectx/runsc-worker); all controllers on the daemon must use the same directory. The worker preflights before claiming a job and stops on isolation errors without falling back. The service still accepts only compiled-in fixtures.
+
+For metadata-only request logging, start uvicorn with --no-access-log and configure the investigation_service logger at INFO; request IDs are returned to clients. Default uvicorn access logs can contain search terms, so disable those for private source indexing. Full distributed tracing is not yet implemented.
