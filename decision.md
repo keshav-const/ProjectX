@@ -325,3 +325,17 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Future releases need independent security review, approved and verifiable release provenance, appropriate resource/availability benchmarks, trusted artifact attestation and deployment-specific controls before arbitrary untrusted workloads or shared infrastructure. The observed restart is a planned service restart with a stopped orphan, not a power-loss or active-job crash certification.
 
 **Validation:** GitHub run [51964172714](https://github.com/keshav-const/ProjectX/actions/runs/51964172714) succeeded, all 11 actual probes passed in 17.887 seconds and the final labeled inventory check passed. Local discovery: 56 passed, 11 explicitly skipped live cases; Node 16/16, typecheck, focused ESLint and production build passed. Previous unrelated full-lint debt remains documented.
+
+## ADR-025 — Transactional single-host Phase 3 job state and queue
+
+**Status:** Implemented locally; not a distributed deployment.
+
+**Context:** Investigations outlive HTTP requests. Job progress, evidence verdict, owner, retries, cancellation and takeover after interruptions need durable, transactional state.
+
+**Decision:** Introduce a separate Python service package with strict Pydantic job contracts and SQLite WAL. Atomically create owner-scoped idempotent jobs, claim with a transaction and random fencing token, store events in the same transaction, distinguish completion from verdict, bound active jobs and retries, and explicitly fail interrupted attempts rather than automatically replaying them. Clients may select only compiled-in trusted fixture IDs, not commands, URLs, witness text or paths. Worker lease and callable API follow separately.
+
+**Alternatives:** PostgreSQL provides stronger concurrent/multi-host operation but no database is provisioned for this project; Redis/Celery add a second infrastructure component and delivery/reconciliation semantics; Temporal introduces robust workflow orchestration but a heavier operational dependency. A single transactional store is simpler to test now and avoids dual-write gaps. PostgreSQL and a scalable scheduling mechanism are future migration candidates, not silently claimed as implemented.
+
+**Consequences:** Single host only; retention, quota-by-bytes, migrations beyond schema bootstrap, multi-host claiming and operational backup policies are deferred. SQLite files must be on a private local filesystem. No automatic arbitrary execution.
+
+**Validation:** Store tests cover concurrent claim exclusivity, stale claim fencing, persistent reopen, owner scoping, idempotency conflict, queue capacity, cancellation, retries and interrupted recovery.
