@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from investigator.engine import investigate
+from investigator.sandbox import SandboxError
 from .contracts import JobRequest
 
 PY_GOOD="def total(records):\n    return sum(dict(records).values())\n"
@@ -43,6 +44,12 @@ def execute_fixture(request: JobRequest,cancelled,*,sandbox_image_id=None,sandbo
             return git("rev-parse","HEAD")
         baseline,suspect=commit(good),commit(bad)
         path=root/witness_name;path.write_text(witness,encoding="utf-8")
-        return investigate(repo,baseline,suspect,path,test_id,repeats=request.repeats,
-                           timeout=request.timeout_seconds,trust_local_code=True,runtime_name=runtime,cancelled=cancelled,
-                           sandbox_image_id=sandbox_image_id,sandbox_state_dir=sandbox_state_dir)
+        try:
+            return investigate(repo,baseline,suspect,path,test_id,repeats=request.repeats,
+                               timeout=request.timeout_seconds,trust_local_code=True,runtime_name=runtime,cancelled=cancelled,
+                               sandbox_image_id=sandbox_image_id,sandbox_state_dir=sandbox_state_dir)
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            # The provider can refuse a changed daemon/image configuration
+            # with ValueError. An explicitly isolated worker must stop.
+            if sandbox_image_id is not None:raise SandboxError("Isolated fixture preflight or execution failed") from exc
+            raise

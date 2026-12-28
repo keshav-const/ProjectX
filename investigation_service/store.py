@@ -6,6 +6,7 @@ A worker must hold the separate process lease before claiming/recovering jobs.
 from contextlib import contextmanager
 import hashlib
 import json
+import re
 from pathlib import Path
 import sqlite3
 import time
@@ -161,7 +162,7 @@ class Store:
                 status, verdict, artifact_sha256, error_code = "cancelled", None, None, None
             elif error_code:
                 status, verdict, artifact_sha256 = "failed", None, None
-            elif verdict in ("reproduced","not_reproduced","inconclusive") and artifact_sha256:
+            elif verdict in ("reproduced","not_reproduced","inconclusive") and isinstance(artifact_sha256,str) and re.fullmatch(r"[a-f0-9]{64}",artifact_sha256):
                 status = "completed"
             else: raise ValueError("A completed job requires evidence")
             db.execute("UPDATE jobs SET status=?,verdict=?,artifact_sha256=?,error_code=?,claim=NULL,updated_at=? WHERE id=?",

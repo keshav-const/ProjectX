@@ -100,13 +100,15 @@ def search_index(index,query,limit=8):
     if not terms:return []
     results=[]
     for file in index["files"]:
+        lines=file["source"].splitlines()
         for symbol in file["symbols"]:
             name=symbol["name"].lower()
             score=sum(5 for term in terms if term in name)+sum(1 for term in terms if term in file["path"].lower())
             score+=sum(1 for term in terms if any(term in c["callee"].lower() for c in file["calls"] if c["caller"]==symbol["name"]))
             if not score:continue
-            start=max(1,symbol["line"]-2);end=min(symbol["end_line"]+2,start+29)
-            snippet="\n".join(file["source"].splitlines()[start-1:end])[:2500]
+            start=max(1,symbol["line"]-2);end=min(symbol["end_line"]+2,start+29,len(lines))
+            snippet="\n".join(lines[start-1:end])[:2500]
+            end=start+max(0,len(snippet.splitlines())-1)
             results.append({"path":file["path"],"git_sha":file["git_sha"],"symbol":symbol["name"],"kind":symbol["kind"],
                             "line":start,"end_line":end,"source":snippet,"is_test":file["is_test"],"score":score,
                             "imports":file["edges"][:12],"calls":[c for c in file["calls"] if c["caller"]==symbol["name"]][:12]})

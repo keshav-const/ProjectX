@@ -427,3 +427,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Default worker runs trusted synthetic fixtures locally; configured candidate runs these only in gVisor. No arbitrary code or public execution. Request logs are metadata-only and SSE timing measures stream creation rather than full duration. Separate storage, worker health monitoring, retention and production readiness remain open.
 
 **Validation:** Local tests assert isolation failure before claim and no fallback after a boundary error. Opt-in real test validates both queue-to-gVisor report pipelines on the disposable CI worker; actual CI result must be inspected before claiming live success.
+
+## ADR-035 — Final consistency checks for evidence, citations and isolation refusal
+
+**Decision:** Enforce the completed-report SHA-256 shape in durable storage (not just in the artifact reader), bound citation end lines to actual returned excerpt lines, and convert a configured isolated engine's validation errors into worker-stopping boundary errors. Exercise real RS256 signing and verification with an ephemeral synthetic key.
+
+**Why:** Invalid artifact IDs must never become completed jobs, excerpts must not cite unavailable lines, and a changed sandbox daemon configuration must not become an ordinary retryable workload failure. The GitHub signing mechanism can be checked locally without real App credentials.
+
+**Alternatives:** Relying on UI validation or mock signer behavior alone misses these invariants. The new test key exists only in memory; no real GitHub App keys are generated or published.
+
+**Validation:** Focused regression tests verify malformed digest refusal, citation line ranges, no fallback on policy refusal and actual RSA signature verification.

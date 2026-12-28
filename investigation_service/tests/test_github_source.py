@@ -4,7 +4,10 @@ import json
 import unittest
 from unittest.mock import patch
 import httpx
-from investigation_service.github_source import GitHubSource
+from investigation_service.github_source import GitHubSource,app_assertion
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import serialization
+import jwt
 from investigation_service.github_intake import Grant
 
 class GitHubSourceTests(unittest.TestCase):
@@ -46,3 +49,10 @@ class GitHubSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Tree"):self.source.acquire(self.grant,self.commit)
         self.truncated=False;self.corrupt=True
         with self.assertRaisesRegex(ValueError,"blob content"):self.source.acquire(self.grant,self.commit)
+
+    def test_app_assertion_actual_rsa_signature(self):
+        key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        pem=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption())
+        token=app_assertion("12345",pem,now=100)
+        claims=jwt.decode(token,key.public_key(),algorithms=["RS256"],options={"verify_exp":False,"verify_iat":False})
+        self.assertEqual(claims,{"iss":"12345","iat":70,"exp":640})

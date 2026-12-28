@@ -12,6 +12,7 @@ from investigation_service.artifacts import Artifacts
 from investigation_service.contracts import JobRequest
 from investigation_service.store import Store
 from investigation_service.worker import run_worker, run_one,worker_lease
+from investigation_service.fixtures import execute_fixture
 
 class WorkerTests(unittest.TestCase):
     def setUp(self):
@@ -76,3 +77,8 @@ class WorkerTests(unittest.TestCase):
         result=self.store.get("alice",job.id)
         self.assertEqual(result.error_code,"sandbox_unavailable")
         self.assertIsNone(result.verdict)
+
+    def test_changed_isolation_preflight_refusal_fences_worker(self):
+        with patch("investigation_service.fixtures.investigate",side_effect=ValueError("profile changed")):
+            with self.assertRaises(SandboxError):
+                execute_fixture(JobRequest(fixture="payment-python"),lambda:False,sandbox_image_id="sha256:"+"a"*64)

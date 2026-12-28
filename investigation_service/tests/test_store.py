@@ -31,6 +31,7 @@ class StoreTests(unittest.TestCase):
         job_id,claim,req=next(c for c in claims if c)
         self.assertEqual(sum(c is not None for c in claims),1)
         self.assertEqual(req,self.req)
+        with self.assertRaises(ValueError): self.store.finish(job_id,claim,verdict="reproduced",artifact_sha256="invalid")
         self.store.finish(job_id,claim,error_code="test_error")
         self.store.retry("alice",job.id)
         _,claim2,_=self.store.claim()
