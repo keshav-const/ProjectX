@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent } from "react";
+import InvestigationJobs from "@/components/InvestigationJobs";
 import { parseInvestigationReport, type InvestigationReport } from "@/lib/investigationReport";
 
 const verdicts = {
@@ -11,12 +12,14 @@ const verdicts = {
 
 export default function InvestigationsPage() {
   const [report, setReport] = useState<InvestigationReport | null>(null);
+  const [serviceEvidence, setServiceEvidence] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(0);
   async function importReport(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     const id = ++requestId.current;
     setReport(null);
+    setServiceEvidence(false);
     setError("");
     event.target.value = "";
     if (!file) return;
@@ -41,10 +44,11 @@ export default function InvestigationsPage() {
         <p className="text-xs text-fg-muted">Use <code>python -m investigator --help</code> in a local checkout. Run trusted code only.</p>
         {error && <p role="alert" className="text-sm text-severity-crit">{error}</p>}
       </section>
+      <InvestigationJobs onReport={value=>{++requestId.current;setError("");setServiceEvidence(true);setReport(value);}} />
       {report && (
         <>
           <section aria-live="polite" className="rounded-lg border border-border bg-surface p-5 flex flex-col gap-4">
-            <p className="text-xs text-fg-muted">{report.execution_mode === "experimental_docker_runsc" ? "Experimental gVisor candidate · live isolation unverified" : "Imported local evidence"} · report consistency checked, origin not authenticated</p>
+            <p className="text-xs text-fg-muted">{report.execution_mode === "experimental_docker_runsc" ? "Experimental gVisor candidate · live isolation unverified" : serviceEvidence ? "Service-stored trusted fixture evidence" : "Imported local evidence"} · report consistency checked, origin not authenticated</p>
             <h2 className={`text-2xl font-semibold ${verdicts[report.verdict].color}`}>{report.execution_mode === "experimental_docker_runsc" ? "Candidate: " : ""}{verdicts[report.verdict].label}</h2>
             <p className="text-sm text-fg-muted">{verdicts[report.verdict].description}</p>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">

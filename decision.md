@@ -407,3 +407,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Internal service URL and shared secret are server-only deployment configuration. The old V1 Auth.js OAuth-token exposure is separate technical debt. Production needs TLS/private routing, deployment-specific origin config and service identity review.
 
 **Validation:** TypeScript tests verify actual interoperability with Python token verification and exact route/origin allowlists; production build and authenticated live deployment checks remain separate.
+
+## ADR-033 — Integrated live job dashboard and static context browser
+
+**Decision:** Extend the existing Investigations page without removing local JSON import. Submit only selectable synthetic fixtures, display real persisted status and attempts, subscribe to replayable SSE and support cancellation/retry. Open stored evidence only after checking delivered bytes against the job's SHA-256 and existing report parser. Expose inbox and bounded static context search with source/blob citations and coverage limitations.
+
+**Alternatives:** A separate frontend would fragment the existing product; browser-only simulated jobs or optimistic verified status would be misleading; full workflow graph and arbitrary witness fields are premature. Keep the UI narrow and use actual backend records.
+
+**Consequences:** UI requires existing Auth.js credentials plus internal service setup; if absent, local evidence import still works. No user source execution or live GitHub installation is enabled by the UI. Browser-authenticated manual QA remains necessary before deployment.
+
+**Validation:** Typecheck and focused lint on the bridge/dashboard, Node report/bridge tests, Python service end-to-end worker tests and production build.

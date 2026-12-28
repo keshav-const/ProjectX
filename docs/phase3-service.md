@@ -56,3 +56,5 @@ GET /v1/jobs/{id}/stream delivers persisted transition events with sequence IDs,
 ## Next.js service bridge
 
 Set server-only PROJECTX_SERVICE_URL (e.g. http://127.0.0.1:8001) and the identical PROJECTX_SERVICE_SECRET in Next.js, along with existing Auth.js settings. If behind a reverse proxy, set PROJECTX_WEB_ORIGIN to the exact trusted web origin for mutation checks. Never prefix these secrets with NEXT_PUBLIC_. The BFF uses the session's internal user ID for a short-lived service assertion and maps fixed job, event, artifact and inbox/context calls; no generic proxy or browser service token.
+
+On /investigations, sign in through the existing GitHub login to submit approved fixtures, select a job, inspect persisted transition history, cancel/retry and open evidence. The browser verifies evidence SHA-256 and report consistency. The GitHub context panel loads the owner's webhook inbox and searches indexed base/head revisions. Local JSON import remains available without the service.
