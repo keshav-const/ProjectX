@@ -1,7 +1,11 @@
 # ProjectX — Verified Software Intelligence
 
-ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. V2 includes **trusted-local**, commit-pinned Python and native TypeScript differential witnesses, bounded execution, immutable input manifests, and a browser-only evidence viewer. An experimental Python Docker/runsc transport is available for trusted fixtures on a dedicated worker; live security validation is pending. It does not yet generate tests autonomously, run untrusted repositories in a sandbox, or execute code from web requests.
+ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. V2 includes commit-pinned Python and native TypeScript differential witnesses, bounded execution, immutable input manifests, and an evidence viewer. Experimental Docker/gVisor (runsc) execution passed dedicated synthetic isolation probes, but is not approved for arbitrary untrusted code.
 
+Phase 3 adds an internal FastAPI service, transactional single-host SQLite queue, independent trusted-fixture worker, owner-scoped evidence, SSE progress and a Next.js job dashboard. Signed GitHub App issue/PR intake and bounded, operator-run static source indexing are implemented; real App credentials and production deployment are not configured. The web API only accepts compiled-in synthetic fixtures. The AI investigation loop remains Phase 4.
+
+- [Phase 3 service and integration runbook](docs/phase3-service.md)
+- [Phase 3 validation evidence](docs/phase3-validation.md)
 - [Local investigator quickstart](docs/local-investigation.md)
 - [Architecture and evidence contract](docs/architecture-v2.md)
 - [Technical decisions and alternatives](decision.md)

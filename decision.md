@@ -437,3 +437,15 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Relying on UI validation or mock signer behavior alone misses these invariants. The new test key exists only in memory; no real GitHub App keys are generated or published.
 
 **Validation:** Focused regression tests verify malformed digest refusal, citation line ranges, no fallback on policy refusal and actual RSA signature verification.
+
+## ADR-036 — Phase 3 prototype acceptance, operational gates remain separate
+
+**Decision:** Close the controlled single-host prototype implementation checkpoint on the feature branch. Record exact tests, real isolated synthetic results, commands, limitations and the remaining gates in [Phase 3 validation](docs/phase3-validation.md). Keep the live GitHub App, authenticated browser, deployment, multi-host operation and untrusted-execution gates open.
+
+**Why:** The actual Phase 3 service pipeline now runs both approved fixtures locally and through the dedicated runsc candidate. A proven synthetic pipeline and mocked GitHub transport are materially valuable but are not evidence of a live installation, a production service or independently accepted isolation.
+
+**Alternatives:** Marking every original milestone requirement complete would conflate implementation with operational verification; prematurely switching to distributed infrastructure or arbitrary code would introduce problems before the underlying boundaries have been tested. Retain the smallest demonstrable prototype and advance the remaining gates explicitly.
+
+**Consequences:** No merge, deployment, secrets provisioning, arbitrary execution or AI-generated witness capability is implied. Continue the existing branch with a live integration checkpoint before expanding scope.
+
+**Validation:** Local regression tests and build, actual two-process HTTP smoke, dedicated real sandbox workflow and isolated queue integration. See the validation checkpoint for exact observed results and outstanding manual checks.

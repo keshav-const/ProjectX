@@ -23,13 +23,19 @@ See [execution security and incremental delivery](execution-security.md) for dep
 
 Phase 2 implementation is available on the feature branch. Dedicated synthetic live validation has demonstrated specific controls. Security acceptance remains blocked on independent review, release provenance and hosted-use gates. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
 
-## Milestone 3 — Investigation service and repository intelligence
+## Milestone 3 — Investigation service and repository intelligence (local prototype implemented)
 
-- Separate authenticated FastAPI job API from Next.js UI; choose durable queue/state after comparing alternatives.
-- GitHub App issue/PR intake, least-privilege authorization, commit snapshots; no branch races.
-- AST symbol indexing, imports/call edges, targeted test and dependency retrieval. Start with supported language only.
-- Persist job attempts, events, evidence provenance, budgets and owner-scoped artifacts. Stream status.
-- Distinguish lifecycle state (queued/running/failed) from evidence verdict.
+- [x] Internal authenticated FastAPI job API and Next.js BFF; strict fixture-only contracts.
+- [x] Single-host transactional SQLite queue, owner-scoped job state, cancellation, retries, fencing, events and recovery.
+- [x] Independent synthetic worker, optional experimental runsc profile, content-addressed evidence and client report validation.
+- [x] Signed, allowlisted GitHub App issue/PR inbox and read-only pinned GitHub commit/tree/blob acquisition adapter; mock transport tests.
+- [x] Native Python/TypeScript syntax indexing, best-effort import edges and syntactic calls, bounded source/test context retrieval.
+- [x] Operator index publication, owner-scoped context API, SSE progress and Next.js investigation dashboard.
+- [x] API/worker integration tests, metadata-only request logging and real local two-process HTTP smoke.
+- [ ] Configure real GitHub App installation, webhook ingress, revocation/retention and authenticated end-to-end browser QA.
+- [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
+
+See [service runbook](phase3-service.md) and [validation evidence](phase3-validation.md). No arbitrary repository/witness execution, external deployment or automatic AI generation.
 
 ## Milestone 4 — Applied AI investigation loop
 

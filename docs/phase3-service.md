@@ -64,3 +64,24 @@ On /investigations, sign in through the existing GitHub login to submit approved
 On the previously validated dedicated Linux worker, set PROJECTX_SERVICE_SANDBOX_IMAGE_ID to an operator-provisioned immutable local image ID. PROJECTX_SERVICE_SANDBOX_STATE_DIR optionally selects the shared persistent Phase 2 journal (default ~/.projectx/runsc-worker); all controllers on the daemon must use the same directory. The worker preflights before claiming a job and stops on isolation errors without falling back. The service still accepts only compiled-in fixtures.
 
 For metadata-only request logging, start uvicorn with --no-access-log and configure the investigation_service logger at INFO; request IDs are returned to clients. Default uvicorn access logs can contain search terms, so disable those for private source indexing. Full distributed tracing is not yet implemented.
+
+## Local full-stack setup and next integration check
+
+From the repository root install Node dependencies with `npm ci`, create a Python virtual environment (`python -m venv .venv`, activate it) and install the pinned service requirements. Use an absolute, private service root shared by both Python processes, and a strong independent service secret.
+
+```sh
+# Generate once locally and retain only in secure environment configuration.
+python -c 'import secrets; print(secrets.token_urlsafe(48))'
+# API (same secret/root as configured in the service environment)
+python -m uvicorn investigation_service.api:app_from_env --factory --host 127.0.0.1 --port 8001 --no-access-log
+# Separate terminal, same virtual environment and service root
+python -m investigation_service.worker
+# Separate terminal, existing Auth.js/MongoDB config and service URL/secret
+npm run dev
+```
+
+Set `PROJECTX_SERVICE_ROOT`, `PROJECTX_SERVICE_SECRET` in the API environment and use the same root for the worker. Set `PROJECTX_SERVICE_URL=http://127.0.0.1:8001` and the same secret in the Next.js server environment, alongside the existing `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET` and `MONGO_URI`. See the README for OAuth callback setup. Open /investigations after signing in. Keep secrets outside source control, browser bundles and logs. Do not paste real credentials into chat or issue comments.
+
+For the live GitHub integration, create a dedicated GitHub App separate from the login OAuth App; enable read-only contents, metadata, issues and pull-request access with the relevant event subscriptions. Install on an explicit test repository, map its numeric installation and repository IDs to the authenticated internal application user ID, and configure the webhook secret. Supply the App ID and private key **file path** only in the operator indexing environment. A secure HTTPS webhook ingress to just the signature-verified webhook route is needed; keep the job API private. Test wrong-owner, changed grants, signature failures and pinned revision retrieval before wider use. Use the operator command above to build base/head context; do not run repository code.
+
+The actual dedicated CI pipeline exercised both queued synthetic fixtures through gVisor; see [validation evidence and remaining gates](phase3-validation.md). Live App installation and authenticated full-stack browser testing have not been performed.

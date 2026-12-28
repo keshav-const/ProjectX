@@ -80,3 +80,24 @@ flowchart TD
 See [decision.md](../decision.md) for choices and alternatives; [roadmap](roadmap-v2.md) for release gates.
 
 The candidate worker additionally maintains a controller-owned durable single-worker lease and pending container journal. The operator-only reconciler uses the recorded daemon/container identities and explicit quiescence confirmation, rather than deleting by label alone. See [worker recovery](execution-security.md#durable-single-worker-recovery); these controls are not distributed orchestration.
+
+
+## Phase 3 implemented internal service (development scope)
+
+```mermaid
+flowchart LR
+  A[Next.js authenticated browser] --> B[Server-side BFF]
+  B --> C[Internal FastAPI API]
+  C --> D[(SQLite jobs and events)]
+  D --> E[Independent leased worker]
+  E --> F[Existing investigator]
+  F --> G[Trusted synthetic local or opt-in runsc]
+  E --> H[Private content-addressed artifacts]
+  H --> C
+  D --> C
+  I[Signed GitHub App webhook] --> J[Owner-scoped inbox]
+  J --> K[Operator-only read-only pinned source indexing]
+  K --> H
+```
+
+The API does not invoke a subprocess or accept user-generated source. A job completion is distinct from the evidence verdict. The GitHub App adapter only retrieves authorized immutable source for static analysis, with operator authorization and explicit revision selection; it cannot enqueue execution jobs. The native AST index is selective and syntactic. All persistence is private single-host SQLite/filesystem, not a distributed queue or production artifact service. See [Phase 3 runbook](phase3-service.md).
