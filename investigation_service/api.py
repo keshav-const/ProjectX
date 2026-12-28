@@ -1,5 +1,6 @@
 """Internal FastAPI boundary. Only registered synthetic jobs may be submitted."""
 import re
+import os
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Query
 from fastapi.responses import JSONResponse, Response
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 
 from .auth import verify
 from .artifacts import Artifacts
+from .github_intake import Inbox, Grant, configured_grants
 from .config import configured_root, configured_secret, private_root
 from .contracts import JobRequest, JobView, Event
 from .store import Store, Conflict, NotFound
@@ -21,11 +23,12 @@ async def bounded_body(request: Request, limit=MAX_BODY):
         if len(body)>limit: raise HTTPException(413,"Request too large")
     return bytes(body)
 
-def create_app(root: Path, secret: bytes) -> FastAPI:
+def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None) -> FastAPI:
     if len(secret)<32: raise ValueError("Service signing secret must have at least 32 bytes")
     root=private_root(root)
     store=Store(root/"jobs.db")
     artifacts=Artifacts(root)
+    inbox=Inbox(store,github_grants or [],webhook_secret)
     app=FastAPI(title="ProjectX internal investigation API",version="1.0",docs_url=None,redoc_url=None,openapi_url=None)
 
     def identity(authorization: str | None=Header(default=None)) -> str:
@@ -86,7 +89,22 @@ def create_app(root: Path, secret: bytes) -> FastAPI:
         except (OSError,ValueError): raise HTTPException(503,"Evidence unavailable or integrity check failed") from None
         return Response(data,media_type="application/json",headers={"X-Artifact-SHA256":job.artifact_sha256,"Cache-Control":"no-store"})
 
+    @app.post("/v1/github/webhook")
+    async def webhook(request: Request, x_hub_signature_256: str=Header(default=""),
+                      x_github_delivery: str=Header(default=""), x_github_event: str=Header(default="")):
+        if webhook_secret is None: raise HTTPException(404,"GitHub intake disabled")
+        data=await bounded_body(request,256*1024)
+        try: item,created=inbox.accept(data,x_hub_signature_256,x_github_delivery,x_github_event)
+        except PermissionError: raise HTTPException(403,"Webhook or repository not authorized") from None
+        except ValueError: raise HTTPException(422,"Unsupported or malformed event") from None
+        return JSONResponse({"accepted":item is not None,"new":created},status_code=202)
+
+    @app.get("/v1/github/inbox")
+    def github_inbox(owner: str=Depends(identity)):
+        return inbox.list(owner)
+
     return app
 
 def app_from_env():
-    return create_app(configured_root(),configured_secret())
+    return create_app(configured_root(),configured_secret(),github_grants=configured_grants(),
+                      webhook_secret=os.environ.get("PROJECTX_GITHUB_WEBHOOK_SECRET","").encode() or None)

@@ -357,3 +357,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Worker and web API share private local storage. Local execution is strictly selected synthetic fixtures, not general repository execution. Abrupt worker exit may leave a short-lived fixture subprocess and unpublished artifact; never claim power-loss/hostile workload recovery. No signed attestation. Error metadata is redacted to fixed codes.
 
 **Validation:** Actual API -> durable job -> worker -> Python and TypeScript differential -> verified artifact tests; wrong owner and corrupt artifact refused; lease, interrupted job, failure and cancellation tested.
+
+## ADR-028 — Signed GitHub App inbox, explicit installation ownership, no automatic execution
+
+**Decision:** Accept only bounded raw webhook bodies with HMAC-SHA256 verification and approved operator mappings of installation ID + repository ID + canonical repository name to an internal owner. Persist minimal issue/PR metadata; deduplicate delivery IDs and exact body hashes transactionally. Same-repository PRs retain full base/head commit SHAs; fork PRs are refused in this first scope. Inbox reads are owner-scoped. Disabled unless a separate webhook secret is supplied. No execution is triggered.
+
+**Why:** GitHub App webhooks are suitable for asynchronous developer workflows and fine-grained authorization; polling wastes requests and broad OAuth/PAT credentials should not be forwarded into an execution environment. Allowlisting installation/repository identity prevents a webhook from granting itself access. This is an intake boundary, not a complete installation lifecycle or public webhook deployment.
+
+**Alternatives:** OAuth API polling, shared global PAT, automatic execution on PR events. The latter is prohibited until security acceptance. Future ownership synchronization/revocation and delivery retention require dedicated work.
+
+**Validation:** Synthetic signed and tampered delivery tests, replay across delivery IDs, unauthorized installation and fork rejection, owner-isolated inbox and no executable job created. Official protocol: https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries.

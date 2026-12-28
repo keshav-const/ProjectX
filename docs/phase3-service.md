@@ -30,3 +30,7 @@ python -m investigation_service.worker --once
 ```
 
 The API never runs code. The worker initially executes only two original, trusted built-in synthetic fixtures on the local host. It holds an exclusive worker lease, marks interrupted jobs failed/cancelled, passes cancellation to the existing engine, and publishes completed results only after atomically storing bounded JSON evidence under SHA-256. GET /v1/jobs/{id}/artifact is owner-scoped and rechecks the digest. Integrity is not attestation; unpublished orphan files and retention are future operational work. The worker emits metadata-only structured fields in logs.
+
+## GitHub App intake (disabled by default)
+
+Configure a separate high-entropy PROJECTX_GITHUB_WEBHOOK_SECRET and operator-approved PROJECTX_GITHUB_GRANTS JSON array, e.g. [{"installation_id":12,"repository_id":34,"repository":"owner/repo","owner":"internal-user-id"}]. The owner is the application user ID, never the webhook actor. POST /v1/github/webhook validates the raw signed delivery, accepts issue/PR opened or reopened and same-repo PR synchronize events, and deduplicates delivery/body. GET /v1/github/inbox returns the authenticated owner's metadata. No webhook schedules execution. Live installation and delivery are not configured in this development environment.
