@@ -2,10 +2,11 @@
 import re
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from .auth import verify
+from .artifacts import Artifacts
 from .config import configured_root, configured_secret, private_root
 from .contracts import JobRequest, JobView, Event
 from .store import Store, Conflict, NotFound
@@ -24,6 +25,7 @@ def create_app(root: Path, secret: bytes) -> FastAPI:
     if len(secret)<32: raise ValueError("Service signing secret must have at least 32 bytes")
     root=private_root(root)
     store=Store(root/"jobs.db")
+    artifacts=Artifacts(root)
     app=FastAPI(title="ProjectX internal investigation API",version="1.0",docs_url=None,redoc_url=None,openapi_url=None)
 
     def identity(authorization: str | None=Header(default=None)) -> str:
@@ -75,6 +77,14 @@ def create_app(root: Path, secret: bytes) -> FastAPI:
     @app.post("/v1/jobs/{job_id}/retry",response_model=JobView,status_code=202)
     def retry(job_id: str, owner: str=Depends(identity)):
         return store.retry(owner,job_id)
+
+    @app.get("/v1/jobs/{job_id}/artifact")
+    def artifact(job_id: str, owner: str=Depends(identity)):
+        job=store.get(owner,job_id)
+        if job.status!="completed" or not job.artifact_sha256: raise NotFound()
+        try: data=artifacts.read(job.artifact_sha256)
+        except (OSError,ValueError): raise HTTPException(503,"Evidence unavailable or integrity check failed") from None
+        return Response(data,media_type="application/json",headers={"X-Artifact-SHA256":job.artifact_sha256,"Cache-Control":"no-store"})
 
     return app
 

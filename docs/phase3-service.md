@@ -18,3 +18,15 @@ python -m uvicorn investigation_service.api:app_from_env --factory --host 127.0.
 ```
 
 The web server will mint short-lived audience-bound service assertions after authenticating its user. Requests use Authorization: Bearer (assertion) and job creation requires Idempotency-Key. Endpoints: GET /health, POST/GET /v1/jobs, GET /v1/jobs/{id}, GET /v1/jobs/{id}/events?after=0, POST /v1/jobs/{id}/cancel and /retry. Wrong-owner jobs are indistinguishable from missing jobs. Do not directly expose the service on the Internet.
+
+## Worker and evidence
+
+In a separate terminal with the same PROJECTX_SERVICE_ROOT and Python/Node runtimes:
+
+```sh
+python -m investigation_service.worker
+# Or claim at most one queued job:
+python -m investigation_service.worker --once
+```
+
+The API never runs code. The worker initially executes only two original, trusted built-in synthetic fixtures on the local host. It holds an exclusive worker lease, marks interrupted jobs failed/cancelled, passes cancellation to the existing engine, and publishes completed results only after atomically storing bounded JSON evidence under SHA-256. GET /v1/jobs/{id}/artifact is owner-scoped and rechecks the digest. Integrity is not attestation; unpublished orphan files and retention are future operational work. The worker emits metadata-only structured fields in logs.

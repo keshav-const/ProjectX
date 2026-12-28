@@ -347,3 +347,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Why and alternatives:** FastAPI directly integrates the Python engine and schema validation; Flask requires more contract glue; Next.js-only routes would cross the execution boundary. Existing Auth.js sessions remain the browser identity source; forwarding GitHub OAuth tokens or trusting browser headers is inappropriate. A custom minimal HMAC assertion is intentionally only an internal bridge, not a public OAuth authorization server; production should use managed service identity/mTLS or audited JWT middleware. The assertion can be replayed during its short lifetime, so use private transport/TLS and never expose the secret to a browser.
 
 **Validation:** API tests verify missing/expired/tampered identities, owner isolation, idempotency, rejected extra fields, unsupported fixtures and bounded body. No user-controlled executable payload accepted.
+
+## ADR-027 — Independent fixture worker, fenced completion and content-addressed reports
+
+**Decision:** Use a separate CLI worker process with a private exclusive POSIX lease. Reuse the existing investigation engine only with compiled-in synthetic source/witness code, never a network-supplied repository. On startup under the lease, mark interrupted running jobs failed/cancelled; never automatically replay. Pass cancellation into the engine. Persist bounded canonical JSON evidence atomically under its SHA-256 before publishing completion, and only return evidence via an owner-scoped job lookup with digest verification. A cancelled or failed attempt does not publish a verdict.
+
+**Alternatives:** FastAPI BackgroundTasks are request-process-bound, losing work on restart; separate Celery broker adds delivery and state reconciliation; arbitrary witness APIs would bypass Phase 2's untrusted-execution gate. Content-addressed local disk avoids an external object store for single-host development; production needs authenticated artifact provenance, quotas and retention.
+
+**Consequences:** Worker and web API share private local storage. Local execution is strictly selected synthetic fixtures, not general repository execution. Abrupt worker exit may leave a short-lived fixture subprocess and unpublished artifact; never claim power-loss/hostile workload recovery. No signed attestation. Error metadata is redacted to fixed codes.
+
+**Validation:** Actual API -> durable job -> worker -> Python and TypeScript differential -> verified artifact tests; wrong owner and corrupt artifact refused; lease, interrupted job, failure and cancellation tested.
