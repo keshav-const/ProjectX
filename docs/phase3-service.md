@@ -40,3 +40,15 @@ The read-only GitHubSource adapter obtains a repository-scoped installation toke
 ## Static repository intelligence
 
 Native Python AST and the installed TypeScript compiler parser produce bounded symbols and line ranges, imports, syntactic calls, approximate local import edges, test labels and parse-error/truncation metadata. No repository code is imported or executed. Lexical search retrieves bounded excerpts with immutable blob IDs. This is selective syntax-only retrieval, not a full semantic call graph or embedding-based RAG.
+
+### Index a received same-repository PR
+
+Set PROJECTX_GITHUB_APP_ID and PROJECTX_GITHUB_APP_PRIVATE_KEY to the App ID/client ID and private-key file path in the operator indexing environment (never commit the key). The configured App needs repository contents read and issue/PR event subscriptions. With a recorded delivery:
+
+```sh
+python -m investigation_service.index_repository --delivery DELIVERY_ID --role head
+```
+
+The CLI rechecks the grant, acquires the exact recorded SHA and persists the bounded static index. GET /v1/github/inbox/{delivery}/context?role=head&q=payment returns owner-scoped excerpts and coverage metadata. Changed grants block access. This requires actual GitHub App setup and outbound GitHub API access, which have not yet been live-tested.
+
+GET /v1/jobs/{id}/stream delivers persisted transition events with sequence IDs, heartbeats and a terminal event. Streams are bounded in duration; use Last-Event-ID or after for replay.

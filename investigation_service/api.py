@@ -1,14 +1,18 @@
 """Internal FastAPI boundary. Only registered synthetic jobs may be submitted."""
 import re
 import os
+import asyncio
+import json
+from typing import Literal
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Query
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
 from .auth import verify
 from .artifacts import Artifacts
 from .github_intake import Inbox, Grant, configured_grants
+from .index_repository import IndexStore
 from .config import configured_root, configured_secret, private_root
 from .contracts import JobRequest, JobView, Event
 from .store import Store, Conflict, NotFound
@@ -19,8 +23,8 @@ MAX_BODY = 4096
 async def bounded_body(request: Request, limit=MAX_BODY):
     body=bytearray()
     async for data in request.stream():
+        if len(body)+len(data)>limit: raise HTTPException(413,"Request too large")
         body.extend(data)
-        if len(body)>limit: raise HTTPException(413,"Request too large")
     return bytes(body)
 
 def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None) -> FastAPI:
@@ -29,6 +33,7 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
     store=Store(root/"jobs.db")
     artifacts=Artifacts(root)
     inbox=Inbox(store,github_grants or [],webhook_secret)
+    indexes=IndexStore(inbox,artifacts)
     app=FastAPI(title="ProjectX internal investigation API",version="1.0",docs_url=None,redoc_url=None,openapi_url=None)
 
     def identity(authorization: str | None=Header(default=None)) -> str:
@@ -73,6 +78,30 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
     def events(job_id: str, after: int=Query(default=0,ge=0),owner: str=Depends(identity)):
         return store.events(owner,job_id,after)
 
+    @app.get("/v1/jobs/{job_id}/stream")
+    async def stream(job_id: str, request: Request, after: int=Query(default=0,ge=0),
+                     last_event_id: str | None=Header(default=None),owner: str=Depends(identity)):
+        store.get(owner,job_id)
+        if last_event_id is not None:
+            if not re.fullmatch(r"[0-9]{1,18}",last_event_id):raise HTTPException(400,"Invalid event cursor")
+            after=max(after,int(last_event_id))
+        async def generate():
+            cursor=after
+            for _ in range(60):
+                if await request.is_disconnected():return
+                items=await asyncio.to_thread(store.events,owner,job_id,cursor)
+                for event in items:
+                    cursor=event.sequence
+                    yield f"id: {cursor}\nevent: transition\ndata: {event.model_dump_json()}\n\n"
+                job=await asyncio.to_thread(store.get,owner,job_id)
+                if job.status in ("completed","failed","cancelled") and len(items)<100:
+                    yield f"event: terminal\ndata: {job.model_dump_json()}\n\n"
+                    return
+                if not items: yield ": heartbeat\n\n"
+                await asyncio.sleep(0.25)
+        return StreamingResponse(generate(),media_type="text/event-stream",
+                                 headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+
     @app.post("/v1/jobs/{job_id}/cancel",response_model=JobView)
     def cancel(job_id: str, owner: str=Depends(identity)):
         return store.cancel(owner,job_id)
@@ -102,6 +131,12 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
     @app.get("/v1/github/inbox")
     def github_inbox(owner: str=Depends(identity)):
         return inbox.list(owner)
+
+    @app.get("/v1/github/inbox/{delivery}/context")
+    def context(delivery: str, role: Literal["base","head"]="head", q: str=Query(min_length=1,max_length=120),
+                owner: str=Depends(identity)):
+        try: return indexes.context(owner,delivery,role,q)
+        except (OSError,ValueError):raise HTTPException(503,"Index integrity check failed") from None
 
     return app
 

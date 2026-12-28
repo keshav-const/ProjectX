@@ -387,3 +387,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** This is syntax-level repository intelligence, not semantic call resolution or comprehensive graph analysis. Dynamic imports, aliases, nested scopes, unsupported syntax and capped files may be incomplete. Static parser attack surface requires review before accepting untrusted public ingestion. No model calls or vector index yet.
 
 **Validation:** Real native Python AST and TypeScript Compiler API parse tests verify symbols, syntactic calls, local import edges, test context and error reporting; source snippets are bounded.
+
+## ADR-031 — Operator-indexed PR revisions and replayable event stream
+
+**Decision:** Add a separate static indexing CLI that rechecks the current installation grant, acquires only the recorded base/head SHA, builds the index and persists its content-addressed artifact before exposing context via an owner-scoped API. Revoked or changed grants block context retrieval. Job progress uses short-lived server-sent events with persisted sequence cursors, terminal events and reconnect support; normal event history remains accessible.
+
+**Alternatives:** Automatic webhook-driven source processing would require stronger quotas, queue integration and credential lifecycle; storing arbitrary source directly in the product database complicates retention. WebSockets are unnecessary for one-way progress, while polling alone is simpler but loses immediate updates.
+
+**Consequences:** Static indexing is explicit operator work; private source is stored locally and requires deployment-specific privacy/retention policy. No code execution. SSE streams close after roughly 15 seconds and clients reconnect with the last event ID. Full distributed tracing and production event delivery remain separate.
+
+**Validation:** API integration verifies exact revision mapping, wrong-owner/revoked access refusal, content-addressed retrieval and SSE terminal/cursor replay. No real App credentials are configured.

@@ -99,7 +99,9 @@ class GitHubSource:
                 skipped+=1;continue
             selected.append((path,sha,size));total+=size
         files=[]
+        deadline=time.monotonic()+90
         for path,sha,size in selected:
+            if time.monotonic()>deadline:raise ValueError("Source acquisition exceeded deadline")
             blob=self._request("GET",prefix+"/git/blobs/"+sha,token,limit=256*1024)
             if blob.get("sha")!=sha or blob.get("size")!=size or blob.get("encoding")!="base64":raise ValueError("Blob identity mismatch")
             data=base64.b64decode(blob["content"].replace("\n",""),validate=True)
