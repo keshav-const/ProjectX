@@ -377,3 +377,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** A selective index is not full repository coverage; maximum 80 files, 96 KiB each, 768 KiB total, 10,000 tree entries. Forks, unsupported files and truncated trees are not accepted as complete inputs. GitHub App credentials and actual installation have not been configured. This adapter is exercised against mock HTTP responses, not claimed as live GitHub authentication. Production needs acquisition quotas, timeout/retention and revocation review.
 
 **Validation:** Mock transport checks requested repository scope, read-only permissions, pinned URLs, exact blob hashes, rejected mutable refs, truncated trees and corrupt bytes. Protocol reference: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app.
+
+## ADR-030 — Native syntax adapters and bounded targeted retrieval
+
+**Decision:** Parse Python with stdlib ast and TypeScript/TSX with the already installed TypeScript Compiler API in a bounded separate Node subprocess. Treat source as text, never import it or run package scripts. Collect function/class/type symbols, line ranges, import specifiers, syntactic calls and best-effort local import edges. Use deterministic lexical scoring over symbols, paths and calls, return at most eight bounded code excerpts with commit/blob citations and test labels. Track parser errors, index truncation and skipped files.
+
+**Alternatives:** Generic line chunking lacks program structure; Tree-sitter is promising across more languages but introduces bindings and grammars; full TypeScript Program/type checker or LSP requires resolution and project configuration; semantic embeddings introduce model cost and evaluation before we have a retrieval baseline. Native parsers are a narrow, dependency-light baseline for the two supported languages. The TypeScript compiler parses but does not execute repository code.
+
+**Consequences:** This is syntax-level repository intelligence, not semantic call resolution or comprehensive graph analysis. Dynamic imports, aliases, nested scopes, unsupported syntax and capped files may be incomplete. Static parser attack surface requires review before accepting untrusted public ingestion. No model calls or vector index yet.
+
+**Validation:** Real native Python AST and TypeScript Compiler API parse tests verify symbols, syntactic calls, local import edges, test context and error reporting; source snippets are bounded.

@@ -36,3 +36,7 @@ The API never runs code. The worker initially executes only two original, truste
 Configure a separate high-entropy PROJECTX_GITHUB_WEBHOOK_SECRET and operator-approved PROJECTX_GITHUB_GRANTS JSON array, e.g. [{"installation_id":12,"repository_id":34,"repository":"owner/repo","owner":"internal-user-id"}]. The owner is the application user ID, never the webhook actor. POST /v1/github/webhook validates the raw signed delivery, accepts issue/PR opened or reopened and same-repo PR synchronize events, and deduplicates delivery/body. GET /v1/github/inbox returns the authenticated owner's metadata. No webhook schedules execution. Live installation and delivery are not configured in this development environment.
 
 The read-only GitHubSource adapter obtains a repository-scoped installation token from an operator-held GitHub App private key and acquires only exact commit/tree/blob objects. It validates Git blob content identity and hard-caps selected source files/bytes. No clone, checkout or execution. Live App provisioning is not part of the current local synthetic tests.
+
+## Static repository intelligence
+
+Native Python AST and the installed TypeScript compiler parser produce bounded symbols and line ranges, imports, syntactic calls, approximate local import edges, test labels and parse-error/truncation metadata. No repository code is imported or executed. Lexical search retrieves bounded excerpts with immutable blob IDs. This is selective syntax-only retrieval, not a full semantic call graph or embedding-based RAG.
