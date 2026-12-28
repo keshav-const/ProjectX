@@ -339,3 +339,11 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** Single host only; retention, quota-by-bytes, migrations beyond schema bootstrap, multi-host claiming and operational backup policies are deferred. SQLite files must be on a private local filesystem. No automatic arbitrary execution.
 
 **Validation:** Store tests cover concurrent claim exclusivity, stale claim fencing, persistent reopen, owner scoping, idempotency conflict, queue capacity, cancellation, retries and interrupted recovery.
+
+## ADR-026 — Internal FastAPI boundary and short-lived service identity
+
+**Decision:** Add FastAPI with Pydantic versioned DTOs, explicit small request bodies, generic validation errors, owner derived exclusively from a short-lived HMAC-signed server assertion, not from client input. A separate secret is required; bind assertion audience and expiration, verify in constant time. Default service configuration lives in a private operator-owned directory. The API exposes submit/list/detail/events/cancel/retry only for trusted compiled-in fixtures.
+
+**Why and alternatives:** FastAPI directly integrates the Python engine and schema validation; Flask requires more contract glue; Next.js-only routes would cross the execution boundary. Existing Auth.js sessions remain the browser identity source; forwarding GitHub OAuth tokens or trusting browser headers is inappropriate. A custom minimal HMAC assertion is intentionally only an internal bridge, not a public OAuth authorization server; production should use managed service identity/mTLS or audited JWT middleware. The assertion can be replayed during its short lifetime, so use private transport/TLS and never expose the secret to a browser.
+
+**Validation:** API tests verify missing/expired/tampered identities, owner isolation, idempotency, rejected extra fields, unsupported fixtures and bounded body. No user-controlled executable payload accepted.

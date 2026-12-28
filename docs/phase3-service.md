@@ -7,3 +7,14 @@ Phase 3 introduces an authenticated **internal** service and trusted-fixture wor
 A job is queued, running, completed, failed or cancelled. A completed job has a separate evidence verdict (reproduced, not_reproduced, inconclusive). SQLite WAL transactions serialize claims, enforce owner/idempotency uniqueness and persist transition events atomically. Attempt-specific random claim tokens fence stale completion; failed jobs may be retried up to three attempts. An interrupted worker fails its running attempts rather than automatically replaying external effects. This is not a distributed queue.
 
 Only the fixed payment-python and payment-typescript synthetic fixtures are accepted. No user-selected filesystem paths, shell commands, source code or dependency installs enter the execution contract.
+
+## Internal API
+
+Set a high-entropy PROJECTX_SERVICE_SECRET (minimum 32 bytes) and optionally PROJECTX_SERVICE_ROOT (private directory, default .projectx/service). Run:
+
+```sh
+python -m pip install -r requirements-service.txt
+python -m uvicorn investigation_service.api:app_from_env --factory --host 127.0.0.1 --port 8001
+```
+
+The web server will mint short-lived audience-bound service assertions after authenticating its user. Requests use Authorization: Bearer (assertion) and job creation requires Idempotency-Key. Endpoints: GET /health, POST/GET /v1/jobs, GET /v1/jobs/{id}, GET /v1/jobs/{id}/events?after=0, POST /v1/jobs/{id}/cancel and /retry. Wrong-owner jobs are indistinguishable from missing jobs. Do not directly expose the service on the Internet.
