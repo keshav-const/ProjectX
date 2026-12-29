@@ -8,7 +8,7 @@ import httpx
 from .artifacts import Artifacts
 from .config import configured_root
 from .github_intake import Inbox,configured_grants
-from .github_source import GitHubSource
+from .github_source import GitHubSource,read_private_key
 from .repo_index import build_index,search_index
 from .store import Store,NotFound
 
@@ -59,8 +59,7 @@ def main():
     inbox=Inbox(Store(root/"jobs.db"),configured_grants(),None)
     grant,event=inbox.granted_pr(args.delivery)
     key_path=Path(os.environ["PROJECTX_GITHUB_APP_PRIVATE_KEY"])
-    with key_path.open("rb") as stream:key=stream.read(65537)
-    if len(key)>65536:raise ValueError("App private key exceeds limit")
+    key=read_private_key(key_path)
     with httpx.Client(timeout=10,follow_redirects=False,trust_env=False) as client:
         snapshot=GitHubSource(client,os.environ["PROJECTX_GITHUB_APP_ID"],key).acquire(grant,event[args.role+"_sha"])
     index=build_index(snapshot)

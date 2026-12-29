@@ -97,3 +97,5 @@ Configure GitHub App webhook URL as `https://<your-projectx-host>/api/github/web
 ### Installation lifecycle
 
 Subscribe to issues and pull requests; GitHub Apps also deliver installation and installation-repository lifecycle events. Signed delete, suspend and repository removal events persist fail-closed tombstones. Old inbox/context becomes inaccessible and further intake/indexing is blocked, even after restart with unchanged grants. Adding repositories or unsuspending does not automatically restore access. Use explicit operator review and a fresh installation identity for this prototype; do not clear tombstones manually. Missed delivery reconciliation and source data deletion are separate retention concerns.
+
+The acquisition adapter independently checks that the minted credential lists exactly the approved repository and contains only contents/metadata read permissions, then revokes it immediately on both success and failure. The operator PEM file must be owned by the process user, mode 0600 (or stricter), and a regular non-symlink file. GitHub App credentials are never required by the API, BFF or execution worker.

@@ -4,10 +4,14 @@ No clone, checkout, package install, or repository code execution. Credentials
 are held only by the operator acquisition process and never sent to a worker.
 """
 import base64
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
 import re
+import os
+from pathlib import Path
+import stat
 import time
 import httpx
 import jwt
@@ -40,6 +44,17 @@ def app_assertion(app_id:str,private_key:bytes,now=None):
     now=int(time.time()) if now is None else now
     return jwt.encode({"iss":app_id,"iat":now-30,"exp":now+540},private_key,algorithm="RS256")
 
+def read_private_key(path:Path):
+    """Only a private operator-owned regular file, never a request parameter."""
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as stream:
+        info=os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)&0o077:
+            raise ValueError("GitHub App key file must be private and owner-controlled")
+        key=stream.read(65537)
+    if not key or len(key)>65536:raise ValueError("Invalid GitHub App key file size")
+    return key
+
 class GitHubSource:
     def __init__(self,client:httpx.Client, app_id:str,private_key:bytes):
         self.client=client;self.app_id=app_id;self.private_key=private_key
@@ -58,20 +73,43 @@ class GitHubSource:
         if not isinstance(result,dict):raise ValueError("Invalid GitHub response")
         return result
 
+    def _revoke_token(self,token):
+        response=self.client.delete("https://api.github.com/installation/token",
+                                    headers={"Authorization":"Bearer "+token,
+                                             "Accept":"application/vnd.github+json",
+                                             "X-GitHub-Api-Version":"2022-11-28"},
+                                    follow_redirects=False)
+        if response.status_code!=204:raise ValueError("Installation credential revocation failed")
+
+    @contextmanager
     def _token(self,grant):
-        token=self._request("POST",f"/app/installations/{grant.installation_id}/access_tokens",
+        result=self._request("POST",f"/app/installations/{grant.installation_id}/access_tokens",
                             app_assertion(self.app_id,self.private_key),limit=65536,
                             body={"repository_ids":[grant.repository_id],"permissions":{"contents":"read"}})
-        if not isinstance(token.get("token"),str) or not token["token"] or len(token["token"])>2048:
+        token=result.get("token")
+        if not isinstance(token,str) or not token or len(token)>2048 or not re.fullmatch(r"[A-Za-z0-9_-]+",token):
             raise ValueError("Invalid installation credential")
-        permissions=token.get("permissions")
-        if not isinstance(permissions,dict) or permissions.get("contents")!="read" or any(v=="write" or v=="admin" for v in permissions.values()):
-            raise ValueError("Installation token not read-only")
-        return token["token"]
+        try:
+            permissions=result.get("permissions")
+            if (not isinstance(permissions,dict) or permissions.get("contents")!="read"
+                    or any(key not in ("contents","metadata") or value!="read" for key,value in permissions.items())):
+                raise ValueError("Installation token not narrowly read-only")
+            scope=self._request("GET","/installation/repositories?per_page=2",token,limit=256*1024)
+            repos=scope.get("repositories")
+            if (scope.get("total_count")!=1 or not isinstance(repos,list) or len(repos)!=1
+                    or repos[0].get("id")!=grant.repository_id
+                    or repos[0].get("full_name","").lower()!=grant.repository.lower()):
+                raise ValueError("Installation credential repository scope mismatch")
+            yield token
+        finally:
+            self._revoke_token(token)
 
     def acquire(self,grant:Grant,commit:str)->SourceSnapshot:
         if not SHA.fullmatch(commit):raise ValueError("Full immutable Git commit SHA required")
-        token=self._token(grant)
+        with self._token(grant) as token:
+            return self._acquire(grant,commit,token)
+
+    def _acquire(self,grant,commit,token):
         prefix="/repos/"+grant.repository
         repo=self._request("GET",prefix,token,limit=128*1024)
         if repo.get("id")!=grant.repository_id or repo.get("full_name","").lower()!=grant.repository.lower():

@@ -2,9 +2,11 @@ import base64
 import hashlib
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 import httpx
-from investigation_service.github_source import GitHubSource,app_assertion
+from investigation_service.github_source import GitHubSource,app_assertion,read_private_key
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 import jwt
@@ -14,7 +16,7 @@ class GitHubSourceTests(unittest.TestCase):
     def setUp(self):
         self.grant=Grant(12,34,"owner/repo","alice")
         self.commit="a"*40;self.tree="b"*40;self.data=b"def total(): return 1\n";self.sha=hashlib.sha1(f"blob {len(self.data)}\0".encode()+self.data).hexdigest()
-        self.truncated=False;self.corrupt=False
+        self.truncated=False;self.corrupt=False;self.broad_scope=False;self.extra_permission=False;self.revoke_failed=False
         self.requests=[]
         self.client=httpx.Client(transport=httpx.MockTransport(self.handle))
         self.addCleanup(self.client.close)
@@ -26,8 +28,16 @@ class GitHubSourceTests(unittest.TestCase):
         path=request.url.path
         if path=="/app/installations/12/access_tokens":
             self.assertEqual(json.loads(request.content),{"repository_ids":[34],"permissions":{"contents":"read"}})
-            return httpx.Response(201,json={"token":"installation","permissions":{"contents":"read","metadata":"read"}})
+            permissions={"contents":"read","metadata":"read"}
+            if self.extra_permission: permissions["issues"]="read"
+            return httpx.Response(201,json={"token":"installation","permissions":permissions})
         self.assertEqual(request.headers["Authorization"],"Bearer installation")
+        if path=="/installation/token":
+            self.assertEqual(request.method,"DELETE")
+            return httpx.Response(403 if self.revoke_failed else 204)
+        if path=="/installation/repositories":
+            return httpx.Response(200,json={"total_count":2 if self.broad_scope else 1,
+                "repositories":[{"id":34,"full_name":"owner/repo"}]})
         if path=="/repos/owner/repo": return httpx.Response(200,json={"id":34,"full_name":"owner/repo"})
         if path.endswith("/commits/"+self.commit):return httpx.Response(200,json={"sha":self.commit,"tree":{"sha":self.tree}})
         if path.endswith("/trees/"+self.tree):return httpx.Response(200,json={"sha":self.tree,"truncated":self.truncated,"tree":[{"path":"billing.py","mode":"100644","type":"blob","sha":self.sha,"size":len(self.data)}]})
@@ -41,14 +51,39 @@ class GitHubSourceTests(unittest.TestCase):
         snapshot=self.source.acquire(self.grant,self.commit)
         self.assertEqual(snapshot.commit,self.commit)
         self.assertEqual(snapshot.files[0].source,self.data.decode())
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
         with self.assertRaises(ValueError):self.source.acquire(self.grant,"main")
 
     @patch("investigation_service.github_source.app_assertion",return_value="app-jwt")
     def test_truncated_and_corrupt_refused(self,_):
         self.truncated=True
         with self.assertRaisesRegex(ValueError,"Tree"):self.source.acquire(self.grant,self.commit)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
         self.truncated=False;self.corrupt=True
         with self.assertRaisesRegex(ValueError,"blob content"):self.source.acquire(self.grant,self.commit)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
+
+    @patch("investigation_service.github_source.app_assertion",return_value="app-jwt")
+    def test_scope_permissions_and_revocation_refusal(self,_):
+        self.broad_scope=True
+        with self.assertRaisesRegex(ValueError,"scope mismatch"):self.source.acquire(self.grant,self.commit)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
+        self.assertFalse(any(r.url.path=="/repos/owner/repo" for r in self.requests))
+        self.broad_scope=False;self.extra_permission=True
+        with self.assertRaisesRegex(ValueError,"read-only"):self.source.acquire(self.grant,self.commit)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
+        self.extra_permission=False;self.revoke_failed=True
+        with self.assertRaisesRegex(ValueError,"revocation failed"):self.source.acquire(self.grant,self.commit)
+
+    def test_private_key_permissions_and_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key=Path(tmp)/"key.pem"; key.write_bytes(b"synthetic")
+            key.chmod(0o644)
+            with self.assertRaises(ValueError):read_private_key(key)
+            key.chmod(0o600)
+            self.assertEqual(read_private_key(key),b"synthetic")
+            link=Path(tmp)/"link.pem"; link.symlink_to(key)
+            with self.assertRaises(OSError):read_private_key(link)
 
     def test_app_assertion_actual_rsa_signature(self):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)

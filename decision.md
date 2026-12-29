@@ -479,3 +479,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Poll GitHub for live installation status on every read (additional credentials, requests and availability coupling), or automatically restore on added/unsuspend (unsafe with delayed deliveries). Tombstones conservatively deny even after unsuspension; operator-reviewed reinstallation with a fresh installation identity or an explicit future regrant procedure is required. Missed deliveries, instantaneous in-flight request revocation, physical deletion/backup retention and ongoing reconciliation remain operational concerns.
 
 **Validation:** Signed/invalid/replayed revocation tests, ignored restoration, revoked inbox/context, persisted restart refusal and blocked index publication. No webhook creates an execution job.
+
+## ADR-040 — Confirm installation token scope and revoke immediately
+
+**Decision:** After requesting a repository-ID-restricted contents-read installation token, verify returned permissions and independently query the token's installation repository list. Require exactly one matching repository ID/name before fetching Git objects. Explicitly revoke the minted token via GitHub in a finally block on success or failure; treat failed revocation as a failed acquisition. Read App PEM only from an owner-controlled, private, regular no-symlink file.
+
+**Why:** Requesting minimal scope is not equivalent to confirming it. The acquisition process has no reason to retain even a short-lived credential after fetching a snapshot. GitHub documentation describes the repository restrictions, token expiration and revocation endpoint. A failed cleanup must be visible to operators without printing credentials.
+
+**Alternatives:** Reuse one token across many acquisitions (fewer API calls, larger credential lifetime/scope), or cache an App token (unnecessary for this bounded operator path). The extra network call and strict single-repository checks deliberately fail closed; organization-wide/enterprise installations are not supported. If revocation fails, GitHub's token expiry is the final fallback; investigate before retrying.
+
+**Validation:** Mock HTTP tests verify scope/count, extra permission refusal, revocation after successful/failed acquisition, failure on unsuccessful revocation and private-key file permissions. The separate live verification will exercise actual GitHub with the owner's provisioned App.
