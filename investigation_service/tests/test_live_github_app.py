@@ -15,6 +15,11 @@ class LiveGateTests(unittest.TestCase):
     def test_registration_confirmation_and_broad_install_refused(self,_):
         self.source._request.side_effect=[self.app,self.install]
         self.assertEqual(verify_registration(self.source,self.grant),42)
+        # Source-only acceptance can run before the public webhook is hosted.
+        self.source._request.side_effect=[{**self.app,"events":[]},self.install]
+        self.assertEqual(verify_registration(self.source,self.grant),42)
+        self.source._request.side_effect=[{**self.app,"events":[]},self.install]
+        with self.assertRaises(ValueError):verify_registration(self.source,self.grant,require_events=True)
         self.source._request.side_effect=[self.app,{**self.install,"repository_selection":"all"}]
         with self.assertRaises(ValueError):verify_registration(self.source,self.grant)
         self.source._request.side_effect=[self.app,{**self.install,"permissions":{**self.permissions,"issues":"write"}}]

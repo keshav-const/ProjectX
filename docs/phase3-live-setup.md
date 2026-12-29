@@ -9,7 +9,7 @@ The repository connection is separate from ProjectX's GitHub App. Nothing here r
 3. Set webhook active only when an HTTPS ingress is available; the URL is `https://YOUR_HOST/api/github/webhook`. Set a separate random secret, SSL verification enabled, JSON content. Configure the same secret in the Next.js and FastAPI server environments.
 4. Install the App only for the explicitly selected `keshav-const/ProjectX` repository (repository ID `1261334991`). Record the numeric App ID and installation ID (from the installation settings URL). Generate the PEM key, store securely, chmod 0600. Never put it in Git or a browser bundle.
 
-For real source testing alone, the App registration still needs the indicated read permissions and events. If webhook ingress is not ready, the delivery gate is explicitly unverified.
+For real source testing alone, the App registration needs the indicated read permissions, but the webhook can remain inactive until there is a hosted HTTPS endpoint. Event subscriptions are required for the actual webhook delivery gate, which remains explicitly unverified until then.
 
 ## 2. Run the real static acquisition check
 

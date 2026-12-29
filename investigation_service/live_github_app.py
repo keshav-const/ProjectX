@@ -13,7 +13,7 @@ from .repo_index import build_index,search_index
 
 REQUIRED={"contents","issues","pull_requests","metadata"}
 
-def verify_registration(source:GitHubSource,grant:Grant):
+def verify_registration(source:GitHubSource,grant:Grant,*,require_events=False):
     assertion=app_assertion(source.app_id,source.private_key)
     app=source._request("GET","/app",assertion,limit=128*1024)
     install=source._request("GET",f"/app/installations/{grant.installation_id}",assertion,limit=128*1024)
@@ -26,7 +26,7 @@ def verify_registration(source:GitHubSource,grant:Grant):
         permissions=record.get("permissions")
         if not isinstance(permissions,dict) or set(permissions)!=REQUIRED or any(v!="read" for v in permissions.values()):
             raise ValueError("App requires exactly contents/issues/pull_requests/metadata read permissions")
-    if not {"issues","pull_request"}.issubset(set(app.get("events",[]))):
+    if require_events and not {"issues","pull_request"}.issubset(set(app.get("events",[]))):
         raise ValueError("App must subscribe to issue and pull request events")
     return app["id"]
 
@@ -58,7 +58,7 @@ def verify_delivery(source,grant,delivery_id,webhook_url):
     return delivery_id
 
 def run(source,grant,commit,delivery_id=None,webhook_url=None):
-    verify_registration(source,grant)
+    verify_registration(source,grant,require_events=delivery_id is not None)
     snapshot=source.acquire(grant,commit)
     if not snapshot.files:raise ValueError("Approved commit has no supported files")
     index=build_index(snapshot)

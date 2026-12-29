@@ -529,3 +529,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Force a full page reload on every refresh or session change (simpler but loses local user work), or maintain a complex cache keyed by session identity (unnecessary for a narrow dashboard). Invalidation and ownership-scoped rendering avoid stale display without introducing another client data store.
 
 **Validation:** Focused frontend typecheck/lint and authenticated Chromium gate refresh the inbox after signed suspension and assert the old excerpt is no longer visible. The API continues to reject revoked and wrong-owner access, independently of the UI.
+
+## ADR-045 — Separate live static acquisition from live delivery acceptance
+
+**Decision:** A real App installation with the strict read-only permission/identity checks may pass the static acquisition gate while its webhook is inactive. Require issue/PR event subscriptions only when the operator requests verification of an actual GitHub-generated delivery. The result always identifies whether delivery verification occurred.
+
+**Why:** Source access and webhook delivery are independent protocols. Requiring a public URL and active subscription just to test authenticated read-only Git acquisition forces premature hosting; pretending a source-only success verifies real webhook delivery is equally incorrect.
+
+**Alternatives:** Require the whole external deployment before any App validation, or use a mock event as live evidence. Neither gives an incremental, honest acceptance path. Source authorization remains mandatory in both modes.
+
+**Validation:** Unit verification permits inactive-event App registration for source-only checks, and refuses it when actual delivery acceptance is requested.
