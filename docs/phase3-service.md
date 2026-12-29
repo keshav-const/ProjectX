@@ -89,3 +89,7 @@ The actual dedicated CI pipeline exercised both queued synthetic fixtures throug
 ### OAuth credential boundary
 
 The browser-visible session no longer contains the GitHub OAuth access token. Legacy review routes read the encrypted Auth.js cookie server-side and require the resolved application user ID to match before making GitHub requests. Missing provider credentials require reauthentication; no global PAT is substituted for a user's authorization decision. The investigation bridge still uses only the application user ID.
+
+### Public webhook path
+
+Configure GitHub App webhook URL as `https://<your-projectx-host>/api/github/webhook`. Set the **same** independent high-entropy `PROJECTX_GITHUB_WEBHOOK_SECRET` in the Next.js server and FastAPI environments. Keep the internal API behind private network/TLS; public Next.js ingress authenticates the exact signed raw bytes, forwards only the fixed webhook route and never forwards cookies or OAuth headers. HTTPS, JSON payloads, GitHub delivery signatures and the 256 KiB body limit are required. Enable deployment-level rate limiting and request timeouts. See [GitHub's registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).

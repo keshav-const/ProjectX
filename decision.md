@@ -459,3 +459,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** A server-side encrypted credential vault or database-backed sessions would improve credential revocation/rotation but require migration and key-management design. Forwarding the provider token to the internal investigation service is unnecessary and prohibited. The existing cookie is a pragmatic narrow change; Auth.js's pinned JWT decoding API is version-sensitive and must be regression-tested before upgrades.
 
 **Validation:** Test real Auth.js JWE decoding for HTTP and HTTPS cookies, chunked cookies, wrong owner, malformed cookie and rejected bearer-only credentials. Run TypeScript typecheck and focused lint; production-browser session verification follows in the integration checkpoint.
+
+## ADR-038 — Explicit public webhook ingress, private job API
+
+**Decision:** Add one Next.js POST route at `/api/github/webhook`. Enforce a 256 KiB streamed raw-byte limit, JSON media type, bounded delivery/event headers, and constant-time HMAC-SHA256 verification using a separate webhook secret before sending the exact bytes to the fixed private FastAPI webhook route. Forward no cookies, OAuth credentials, browser session assertions or arbitrary destination. FastAPI independently verifies the same signature and operator grant. Return only generic delivery acknowledgement/refusal.
+
+**Why:** GitHub needs a public HTTPS destination while the job API must stay private. Re-serializing JSON would break signature verification; a generic proxy would expose unrelated endpoints. Early HMAC validation keeps unauthorized payloads away from the internal inbox. The ingress does not authorize a repository or schedule work.
+
+**Alternatives:** A dedicated reverse proxy with a path allowlist is a valid deployment alternative; exposing the entire FastAPI app or accepting a third-party relay without verifying raw signatures is not. An API gateway/rate limiter is still required for a public production host.
+
+**Validation:** Focused tests assert byte-exact forwarding, no browser headers, tamper/oversize/media-type/destination refusal and generic upstream errors. A real GitHub-to-HTTPS delivery requires owner-controlled hosting, DNS/TLS and App registration.
