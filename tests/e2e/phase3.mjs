@@ -166,8 +166,8 @@ async function browserFlow(){
   assert.equal(await otherPage.getByLabel("Pull request").count(),0);
   assert.deepEqual(await json(await request("/github",bob),200),[]);
   await otherContext.close();
-  await context.close();
   console.log("Chromium verified owner isolation and static context UI");
+  return {context,page};
 }
 try{
   start(python,["-m","uvicorn","investigation_service.api:app_from_env","--factory","--host","127.0.0.1","--port",String(apiPort),"--no-access-log"]);
@@ -221,16 +221,26 @@ IndexStore(Inbox(Store(root/"jobs.db"),configured_grants(),None),Artifacts(root)
   const context=await json(await request(contextPath),200);
   assert.equal(context.matches[0].symbol,"total");
   assert.equal((await request(contextPath,bob)).status,404);
+  let browserState;
   if(httpOnly){
     for(const fixture of ["payment-python","payment-typescript"]){
       await inspect(await submit(fixture,"http-"+fixture));
       console.log("HTTP verified fixture and evidence: "+fixture);
     }
-  }else await browserFlow();
+  }else browserState=await browserFlow();
   assert.equal((await webhook({action:"suspend",installation:{id:12}},"installation","suspend")).status,202);
   assert.deepEqual(await json(await request("/github"),200),[]);
   assert.equal((await request(contextPath)).status,404);
   assert.equal((await webhook(pr,"pull_request","after-revoke")).status,403);
+  if(browserState){
+    const {page,context}=browserState;
+    const refreshed=page.waitForResponse(r=>r.url()===endpoint+"/github"&&r.status()===200);
+    await page.getByRole("button",{name:"Load inbox"}).click();
+    assert.deepEqual(await (await refreshed).json(),[]);
+    await page.getByText(/billing.py:1–2 · total/).waitFor({state:"hidden",timeout:10_000});
+    await context.close();
+    console.log("Chromium cleared previously displayed repository context after revocation refresh");
+  }
   assert.deepEqual(await json(await request("",bob),200),[]);
   console.log("Verified signed public ingress, deduplication, index authorization and durable revocation");
   console.log("Phase 3 "+(httpOnly?"authenticated HTTP":"authenticated Chromium")+" integration PASSED (synthetic sessions; no real OAuth exchange)");

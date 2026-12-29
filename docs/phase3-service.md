@@ -126,3 +126,5 @@ python -m investigation_service.retention --days 30 --apply --confirm-quiesced
 ```
 
 Dry-run is the default. The command deletes old or revoked GitHub inbox/index references and unreferenced eligible artifacts, preserves job evidence and all revocation tombstones, and prints only counts. It does not delete existing jobs, erase backups or provide secure-wipe guarantees. Non-revoked webhook delivery IDs age out with their inbox record; old redelivery can recreate metadata, so do not use this as a complete production replay/retention policy.
+
+The dashboard clears prior context on inbox refresh and discards outdated in-flight search results. Service-stored evidence is shown only for the current authenticated owner; explicitly imported local reports remain independent. The backend remains the authorization boundary.

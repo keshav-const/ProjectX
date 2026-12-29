@@ -519,3 +519,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Automatic TTL deletion in a running API would race with artifact publication; object storage lifecycle policies cannot understand DB references without reconciliation. A production design needs coordinated online garbage collection, legal retention/privacy requirements, backup policy and audited deletion. This version does not erase backups, securely wipe storage, remove job history or guarantee deletion of immediately orphaned recent artifacts after a crash. Old non-revoked deliveries can reappear if GitHub redelivers after their dedup metadata expires; tombstones are never expired.
 
 **Validation:** Temporary fixture storage tests verify dry-run, apply confirmation, old/revoked metadata removal, shared digest preservation, live-index/job preservation, orphan age and persistent revocation. No actual user data was deleted.
+
+## ADR-044 — Clear stale context at authorization refresh and session changes
+
+**Decision:** Clear the rendered repository excerpt and selected delivery when refreshing the owner inbox; invalidate earlier asynchronous search responses when a new search/selection/refresh occurs. Scope the investigation panel to the currently authenticated application user ID, remounting it on identity change. Hide a service-stored report whenever the current authenticated owner no longer matches; keep explicitly imported local reports independent.
+
+**Why:** The backend correctly refuses a revoked grant, but a previously rendered private source excerpt could remain visible in the old UI after refreshing. A stale network response or identity change must not repopulate another user's display. The browser cannot retrospectively erase information already viewed; this is a display-state safeguard, not stronger server authorization.
+
+**Alternatives:** Force a full page reload on every refresh or session change (simpler but loses local user work), or maintain a complex cache keyed by session identity (unnecessary for a narrow dashboard). Invalidation and ownership-scoped rendering avoid stale display without introducing another client data store.
+
+**Validation:** Focused frontend typecheck/lint and authenticated Chromium gate refresh the inbox after signed suspension and assert the old excerpt is no longer visible. The API continues to reject revoked and wrong-owner access, independently of the UI.

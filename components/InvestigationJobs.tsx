@@ -171,27 +171,46 @@ function RepositoryContext(){
   const [result,setResult]=useState<ContextResult|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const generation=useRef(0);
+  function clearSearch(){
+    generation.current++;
+    setResult(null);setError("");setBusy(false);
+  }
   async function load(){
-    setError("");
-    try{setInbox(await response<InboxItem[]>(endpoint+"/github"));}
-    catch(e){setError(e instanceof Error?e.message:"Unable to load inbox.");}
+    // Never leave a previously fetched private excerpt visible after refreshing
+    // authorization. Invalidate in-flight search responses as well.
+    clearSearch();
+    const id=++generation.current;
+    setInbox([]);setDelivery("");
+    try{
+      const items=await response<InboxItem[]>(endpoint+"/github");
+      if(id===generation.current)setInbox(items);
+    }catch(e){
+      if(id===generation.current)setError(e instanceof Error?e.message:"Unable to load inbox.");
+    }
   }
   async function search(){
+    const id=++generation.current;
     setBusy(true);setResult(null);setError("");
-    try{setResult(await response<ContextResult>(endpoint+"/github/"+delivery+"/context?"+new URLSearchParams({role,q:query})));}
-    catch(e){setError(e instanceof Error?e.message:"Index not available. Ask the operator to index this revision.");}
-    finally{setBusy(false);}
+    try{
+      const value=await response<ContextResult>(endpoint+"/github/"+delivery+"/context?"+new URLSearchParams({role,q:query}));
+      if(id===generation.current)setResult(value);
+    }catch(e){
+      if(id===generation.current)setError(e instanceof Error?e.message:"Index not available. Ask the operator to index this revision.");
+    }finally{
+      if(id===generation.current)setBusy(false);
+    }
   }
   return <div className="border-t border-border pt-4 flex flex-col gap-3">
     <div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-semibold text-sm">GitHub repository context</h3><p className="text-xs text-fg-muted mt-1">Search operator-indexed PR revisions. Syntax-based results, never execution.</p></div><button type="button" className={button} onClick={()=>void load()}>Load inbox</button></div>
     {inbox.length>0&&<>
       <ul className="flex flex-col gap-1 text-xs">{inbox.filter(i=>i.kind==="issues").map(i=><li key={i.delivery}>{i.repository} issue #{i.number}: {i.title}</li>)}</ul>
       <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void search();}}>
-        <select aria-label="Pull request" className={control} value={delivery} onChange={e=>{setDelivery(e.target.value);setResult(null);}}>
+        <select aria-label="Pull request" className={control} value={delivery} onChange={e=>{setDelivery(e.target.value);clearSearch();}}>
           <option value="">Select a pull request</option>{inbox.filter(i=>i.kind==="pull_request").map(i=><option key={i.delivery} value={i.delivery}>{i.repository} #{i.number}: {i.title}</option>)}
         </select>
-        <select aria-label="Revision" className={control} value={role} onChange={e=>{setRole(e.target.value);setResult(null);}}><option value="base">Base</option><option value="head">Head</option></select>
-        <input aria-label="Symbol search" className={control} placeholder="Search functions or tests" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select aria-label="Revision" className={control} value={role} onChange={e=>{setRole(e.target.value);clearSearch();}}><option value="base">Base</option><option value="head">Head</option></select>
+        <input aria-label="Symbol search" className={control} placeholder="Search functions or tests" maxLength={120} value={query} onChange={e=>{setQuery(e.target.value);clearSearch();}}/>
         <button type="submit" className={button} disabled={!delivery||!query.trim()||busy}>Search</button>
       </form>
     </>}
