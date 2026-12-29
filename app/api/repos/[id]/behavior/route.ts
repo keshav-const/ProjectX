@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { isValidObjectId } from "mongoose";
 import { auth } from "@/auth";
+import { githubAccessToken } from "@/lib/githubSession";
 import { connectMongo } from "@/lib/mongo";
 import { Repo } from "@/models/Repo";
 import {
@@ -72,10 +73,11 @@ export async function GET(
     return Response.json({ error: "Invalid repo id" }, { status: 400 });
   }
 
-  const ghAuth: GitHubAuth = {};
-  const tokenFromSession = (session as { githubAccessToken?: string })
-    .githubAccessToken;
-  if (tokenFromSession) ghAuth.accessToken = tokenFromSession;
+  const accessToken = await githubAccessToken(req, session.user.id);
+  if (!accessToken) {
+    return Response.json({ error: "GitHub session expired; sign in again." }, { status: 401 });
+  }
+  const ghAuth: GitHubAuth = { accessToken };
 
   try {
     await connectMongo();

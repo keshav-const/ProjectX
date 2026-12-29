@@ -15,6 +15,7 @@ import { connectMongo } from "@/lib/mongo";
 import { Repo } from "@/models/Repo";
 import { Analysis } from "@/models/Analysis";
 import { auth } from "@/auth";
+import { githubAccessToken } from "@/lib/githubSession";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -43,11 +44,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
   }
   const userId = session.user.id;
-  const ghAuth: GitHubAuth = {};
-  const tokenFromSession = (
-    session as { githubAccessToken?: string }
-  ).githubAccessToken;
-  if (tokenFromSession) ghAuth.accessToken = tokenFromSession;
+  const accessToken = await githubAccessToken(request, session.user.id);
+  if (!accessToken) {
+    return Response.json({ error: "GitHub session expired; sign in again." }, { status: 401 });
+  }
+  const ghAuth: GitHubAuth = { accessToken };
 
   let body: { repoUrl?: string };
   try {

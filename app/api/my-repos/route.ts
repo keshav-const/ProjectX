@@ -1,15 +1,15 @@
 import { auth } from "@/auth";
+import { githubAccessToken } from "@/lib/githubSession";
 import { listMyRepos, GitHubError } from "@/lib/github";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const accessToken = (session as { githubAccessToken?: string })
-    .githubAccessToken;
+  const accessToken = await githubAccessToken(request, session.user.id);
   if (!accessToken) {
     return Response.json(
       { error: "No GitHub access token on session." },

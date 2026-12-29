@@ -449,3 +449,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Consequences:** No merge, deployment, secrets provisioning, arbitrary execution or AI-generated witness capability is implied. Continue the existing branch with a live integration checkpoint before expanding scope.
 
 **Validation:** Local regression tests and build, actual two-process HTTP smoke, dedicated real sandbox workflow and isolated queue integration. See the validation checkpoint for exact observed results and outstanding manual checks.
+
+## ADR-037 — Keep OAuth credentials out of browser sessions
+
+**Decision:** Remove the GitHub provider access token from the Auth.js session callback. Existing authenticated V1 GitHub routes recover it server-side from the encrypted Auth.js cookie, using the configured secret/cookie convention, and require its stored application user ID to match the authenticated session. They fail closed when the token is absent, rather than silently using a global PAT for a user authorization decision. Browser-visible profile fields and the existing GitHub login remain unchanged.
+
+**Why:** Auth.js's session endpoint serializes the session callback result to the browser; an encrypted cookie does not protect a credential copied into that JSON. A shared PAT can also produce authorization results for the wrong identity. This is a prerequisite for hosting the V2 authenticated workflow.
+
+**Alternatives:** A server-side encrypted credential vault or database-backed sessions would improve credential revocation/rotation but require migration and key-management design. Forwarding the provider token to the internal investigation service is unnecessary and prohibited. The existing cookie is a pragmatic narrow change; Auth.js's pinned JWT decoding API is version-sensitive and must be regression-tested before upgrades.
+
+**Validation:** Test real Auth.js JWE decoding for HTTP and HTTPS cookies, chunked cookies, wrong owner, malformed cookie and rejected bearer-only credentials. Run TypeScript typecheck and focused lint; production-browser session verification follows in the integration checkpoint.

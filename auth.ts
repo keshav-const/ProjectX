@@ -85,12 +85,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
       const priv = (token as Record<string, unknown>).privateAccess;
       (session as { privateAccess?: boolean }).privateAccess = priv === true;
-      // Expose access token on session so server route handlers can call the
-      // GitHub API as the user. Only the user themselves ever sees this value —
-      // the session cookie is a JWE that no one else can decrypt.
-      if (token.githubAccessToken)
-        (session as { githubAccessToken?: string }).githubAccessToken =
-          token.githubAccessToken as string;
+      // Provider credentials remain in the encrypted server session cookie.
       return session;
     },
   },

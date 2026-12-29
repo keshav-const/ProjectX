@@ -85,3 +85,7 @@ Set `PROJECTX_SERVICE_ROOT`, `PROJECTX_SERVICE_SECRET` in the API environment an
 For the live GitHub integration, create a dedicated GitHub App separate from the login OAuth App; enable read-only contents, metadata, issues and pull-request access with the relevant event subscriptions. Install on an explicit test repository, map its numeric installation and repository IDs to the authenticated internal application user ID, and configure the webhook secret. Supply the App ID and private key **file path** only in the operator indexing environment. A secure HTTPS webhook ingress to just the signature-verified webhook route is needed; keep the job API private. Test wrong-owner, changed grants, signature failures and pinned revision retrieval before wider use. Use the operator command above to build base/head context; do not run repository code.
 
 The actual dedicated CI pipeline exercised both queued synthetic fixtures through gVisor; see [validation evidence and remaining gates](phase3-validation.md). Live App installation and authenticated full-stack browser testing have not been performed.
+
+### OAuth credential boundary
+
+The browser-visible session no longer contains the GitHub OAuth access token. Legacy review routes read the encrypted Auth.js cookie server-side and require the resolved application user ID to match before making GitHub requests. Missing provider credentials require reauthentication; no global PAT is substituted for a user's authorization decision. The investigation bridge still uses only the application user ID.
