@@ -45,18 +45,68 @@ class Inbox:
               title TEXT NOT NULL, base_sha TEXT, head_sha TEXT, received_at REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS inbox_owner ON github_inbox(owner,received_at);
+            CREATE TABLE IF NOT EXISTS github_revocations(
+              installation_id INTEGER NOT NULL, repository_id INTEGER NOT NULL,
+              reason TEXT NOT NULL, received_at REAL NOT NULL,
+              PRIMARY KEY(installation_id,repository_id)
+            );
             """)
+
+    def _revoked(self,db,installation,repository):
+        return db.execute("""SELECT 1 FROM github_revocations
+                           WHERE installation_id=? AND repository_id IN (0,?)""",
+                          (installation,repository)).fetchone() is not None
+
+    def _active(self,db,row):
+        grant=self.grants.get((row["installation_id"],row["repository_id"]))
+        if (grant is None or grant.owner!=row["owner"] or grant.repository!=row["repository"]
+                or self._revoked(db,row["installation_id"],row["repository_id"])):
+            return None
+        return grant
+
+    def _revoke(self,payload,event):
+        # Revocation is monotonic. A late added/unsuspend message cannot
+        # restore old access; a fresh operator-reviewed installation is needed.
+        action=payload.get("action")
+        if event=="installation" and action in ("deleted","suspend"):
+            targets=[0]
+        elif event=="installation_repositories" and action=="removed":
+            removed=payload.get("repositories_removed")
+            if not isinstance(removed,list) or len(removed)>MAX_INBOX:
+                raise ValueError("Invalid removed repository list")
+            targets=[r["id"] for r in removed]
+            if any(type(r) is not int or r<=0 for r in targets):
+                raise ValueError("Invalid repository ID")
+        else:
+            return None,False
+        installation=payload["installation"]["id"]
+        if type(installation) is not int or installation<=0:
+            raise ValueError("Invalid installation ID")
+        approved={repo for install,repo in self.grants if install==installation}
+        targets=[repo for repo in set(targets) if approved and (repo==0 or repo in approved)]
+        if not targets:
+            return None,False
+        with self.store.transaction() as db:
+            changed=0
+            for repo in targets:
+                changed+=db.execute("INSERT OR IGNORE INTO github_revocations VALUES(?,?,?,?)",
+                                    (installation,repo,action,time.time())).rowcount
+            return {"revoked":True},bool(changed)
 
     def accept(self,body:bytes,signature:str,delivery:str,event:str):
         if not self.secret or not hmac.compare_digest("sha256="+hmac.digest(self.secret,body,"sha256").hex(),signature):
             raise PermissionError("Invalid webhook signature")
         if not DELIVERY.fullmatch(delivery): raise ValueError("Invalid delivery identity")
-        if event not in ("issues","pull_request"): return None,False
+        if event not in ("issues","pull_request","installation","installation_repositories"): return None,False
         try:
             payload=json.loads(body)
+            if not isinstance(payload,dict):raise ValueError()
+            if event in ("installation","installation_repositories"):
+                return self._revoke(payload,event)
             action=payload["action"]
-            if action not in ("opened","reopened","synchronize"): return None,False
+            if action not in (("opened","reopened","synchronize") if event=="pull_request" else ("opened","reopened")): return None,False
             installation,repo=payload["installation"]["id"],payload["repository"]
+            if type(installation) is not int or type(repo["id"]) is not int:raise ValueError()
             grant=self.grants.get((installation,repo["id"]))
             if grant is None or repo["full_name"].lower()!=grant.repository.lower():
                 raise PermissionError("Repository installation not approved")
@@ -75,6 +125,8 @@ class Inbox:
             raise ValueError("Unsupported or malformed event payload") from exc
         digest=hashlib.sha256(body).hexdigest()
         with self.store.transaction() as db:
+            if self._revoked(db,installation,grant.repository_id):
+                raise PermissionError("Repository installation revoked")
             existing=db.execute("SELECT * FROM github_inbox WHERE delivery=? OR body_sha256=?",(delivery,digest)).fetchone()
             if existing:
                 if existing["body_sha256"]!=digest or existing["owner"]!=grant.owner:raise Conflict("Delivery identity conflict")
@@ -90,13 +142,14 @@ class Inbox:
 
     def list(self,owner):
         with self.store.connect() as db:
-            return [self.view(row) for row in db.execute("SELECT * FROM github_inbox WHERE owner=? ORDER BY received_at DESC LIMIT 50",(owner,))]
+            rows=db.execute("SELECT * FROM github_inbox WHERE owner=? ORDER BY received_at DESC",(owner,))
+            return [self.view(row) for row in rows if self._active(db,row)][:50]
 
     def granted_pr(self,delivery):
         """Operator-only static acquisition: check the current grant, not only old event."""
         with self.store.connect() as db:
             row=db.execute("SELECT * FROM github_inbox WHERE delivery=? AND kind='pull_request'",(delivery,)).fetchone()
             if row is None:raise NotFound()
-            grant=self.grants.get((row["installation_id"],row["repository_id"]))
-            if grant is None or grant.owner!=row["owner"] or grant.repository!=row["repository"]:raise PermissionError("Grant revoked or changed")
+            grant=self._active(db,row)
+            if grant is None:raise PermissionError("Grant revoked or changed")
             return grant, dict(row)

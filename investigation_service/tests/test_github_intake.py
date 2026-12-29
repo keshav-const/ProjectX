@@ -43,3 +43,26 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.send(self.body).status_code,422)
         issue={**self.body,"issue":{"number":2,"title":"Bug report"}}
         self.assertTrue(self.send(issue,event="issues").json()["new"])
+
+    def test_revocation_persists_and_late_add_never_regrants(self):
+        self.assertEqual(self.send(self.body).status_code,202)
+        alice={"Authorization":"Bearer "+issue(self.bridge,"alice")}
+        revoked={"action":"removed","installation":{"id":12},"repositories_removed":[{"id":34}]}
+        self.assertEqual(self.send(revoked,"revoked",False,"installation_repositories").status_code,403)
+        self.assertEqual(len(self.client.get("/v1/github/inbox",headers=alice).json()),1)
+        result=self.send(revoked,"revoked",True,"installation_repositories")
+        self.assertEqual(result.json(),{"accepted":True,"new":True})
+        self.assertFalse(self.send(revoked,"redelivery",True,"installation_repositories").json()["new"])
+        self.assertEqual(self.client.get("/v1/github/inbox",headers=alice).json(),[])
+        self.assertEqual(self.send(self.body,"late-delivery").status_code,403)
+        self.send({"action":"added","installation":{"id":12},"repositories_added":[{"id":34}]},
+                  "late-add",True,"installation_repositories")
+        self.assertEqual(self.send(self.body,"later-delivery").status_code,403)
+        self.assertEqual(self.client.get("/v1/jobs",headers=alice).json(),[])
+
+    def test_suspend_blocks_installation_and_unsuspend_does_not_restore(self):
+        self.send(self.body)
+        self.assertEqual(self.send({"action":"suspend","installation":{"id":12}},
+                                   "suspended",True,"installation").status_code,202)
+        self.send({"action":"unsuspend","installation":{"id":12}},"late",True,"installation")
+        self.assertEqual(self.send(self.body,"again").status_code,403)

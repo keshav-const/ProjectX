@@ -42,6 +42,19 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(self.client.get(path,headers=self.bob).status_code,404)
         revoked=TestClient(create_app(self.root,self.secret))
         self.assertEqual(revoked.get(path,headers=self.alice).status_code,404)
+        self.assertEqual(revoked.get("/v1/github/inbox",headers=self.alice).json(),[])
+        # A signed revocation invalidates already-indexed context on a live API
+        # and remains effective after restarting with the old configured grant.
+        raw=json.dumps({"action":"deleted","installation":{"id":1}}).encode()
+        result=self.client.post("/v1/github/webhook",content=raw,headers={
+            "X-Hub-Signature-256":"sha256="+hmac.digest(self.web,raw,"sha256").hex(),
+            "X-GitHub-Delivery":"deleted","X-GitHub-Event":"installation"})
+        self.assertEqual(result.status_code,202)
+        self.assertEqual(self.client.get(path,headers=self.alice).status_code,404)
+        self.assertEqual(self.client.get("/v1/github/inbox",headers=self.alice).json(),[])
+        restarted=TestClient(create_app(self.root,self.secret,github_grants=[self.grant],webhook_secret=self.web))
+        self.assertEqual(restarted.get(path,headers=self.alice).status_code,404)
+        with self.assertRaises(PermissionError):self.indexes.publish("delivery","head",index)
 
     def test_sse_terminal_and_cursor(self):
         job=self.client.post("/v1/jobs",headers=self.alice,json={"fixture":"payment-python"}).json()

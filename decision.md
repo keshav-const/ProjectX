@@ -469,3 +469,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** A dedicated reverse proxy with a path allowlist is a valid deployment alternative; exposing the entire FastAPI app or accepting a third-party relay without verifying raw signatures is not. An API gateway/rate limiter is still required for a public production host.
 
 **Validation:** Focused tests assert byte-exact forwarding, no browser headers, tamper/oversize/media-type/destination refusal and generic upstream errors. A real GitHub-to-HTTPS delivery requires owner-controlled hosting, DNS/TLS and App registration.
+
+## ADR-039 — Durable, monotonic installation revocation
+
+**Decision:** Persist negative authorization tombstones for signed `installation.deleted`, `installation.suspend`, and `installation_repositories.removed` events affecting configured grants. A wildcard installation tombstone blocks all its approved repositories; a repository tombstone blocks only that repository. Reject new deliveries and static acquisition/publication under revoked grants; omit old inbox metadata and refuse context retrieval, including after restart. Also check current configured owner/name on inbox reads. Ignore added/unsuspend for granting access.
+
+**Why:** Removing a GitHub App installation or repository must cut access to previously acquired private material, not merely stop fresh acquisition. Webhook replay and asynchronous delivery ordering must not silently reactivate an old grant. An approved operator mapping remains necessary but is no longer sufficient after revocation.
+
+**Alternatives:** Poll GitHub for live installation status on every read (additional credentials, requests and availability coupling), or automatically restore on added/unsuspend (unsafe with delayed deliveries). Tombstones conservatively deny even after unsuspension; operator-reviewed reinstallation with a fresh installation identity or an explicit future regrant procedure is required. Missed deliveries, instantaneous in-flight request revocation, physical deletion/backup retention and ongoing reconciliation remain operational concerns.
+
+**Validation:** Signed/invalid/replayed revocation tests, ignored restoration, revoked inbox/context, persisted restart refusal and blocked index publication. No webhook creates an execution job.
