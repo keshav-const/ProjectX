@@ -99,3 +99,18 @@ Configure GitHub App webhook URL as `https://<your-projectx-host>/api/github/web
 Subscribe to issues and pull requests; GitHub Apps also deliver installation and installation-repository lifecycle events. Signed delete, suspend and repository removal events persist fail-closed tombstones. Old inbox/context becomes inaccessible and further intake/indexing is blocked, even after restart with unchanged grants. Adding repositories or unsuspending does not automatically restore access. Use explicit operator review and a fresh installation identity for this prototype; do not clear tombstones manually. Missed delivery reconciliation and source data deletion are separate retention concerns.
 
 The acquisition adapter independently checks that the minted credential lists exactly the approved repository and contains only contents/metadata read permissions, then revokes it immediately on both success and failure. The operator PEM file must be owned by the process user, mode 0600 (or stricter), and a regular non-symlink file. GitHub App credentials are never required by the API, BFF or execution worker.
+
+### Authenticated regression test
+
+From the repo root, with Python service dependencies installed and `npm ci` complete:
+
+```sh
+npm run build
+node tests/e2e/phase3.mjs --http-only
+# Optional browser run on a dedicated test environment with Playwright 1.62.1:
+npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+npx --no-install playwright install chromium
+node tests/e2e/phase3.mjs
+```
+
+The harness uses fresh random secrets, two genuine Auth.js JWE cookies for synthetic identities, separate API/worker processes, and temporary private state. It does not modify OAuth configuration, use real App credentials, execute fetched source or add a login bypass. The authenticated HTTP suite verifies the actual session and service path. The dedicated workflow exercises the production-build UI in Chromium. Interactive GitHub OAuth, actual App installation and live public webhook delivery remain separate acceptance checks.

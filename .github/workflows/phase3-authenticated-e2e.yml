@@ -1,0 +1,58 @@
+name: Phase 3 authenticated integration
+on:
+  push:
+    branches: [projectx-v2]
+    paths:
+      - ".github/workflows/phase3-authenticated-e2e.yml"
+      - "tests/e2e/**"
+      - "auth.ts"
+      - "app/**"
+      - "components/**"
+      - "lib/**"
+      - "investigation_service/**"
+      - "investigator/**"
+      - "requirements-service.txt"
+      - "package*.json"
+permissions: {}
+concurrency:
+  group: phase3-authenticated-e2e
+  cancel-in-progress: true
+jobs:
+  authenticated-chromium:
+    if: github.repository == 'keshav-const/ProjectX' && github.ref == 'refs/heads/projectx-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public commit without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install pinned Node runtime and dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+      - name: Install application and browser test tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Install Python service dependencies
+        shell: bash
+        run: |
+          python3 -m venv /tmp/projectx-phase3-venv
+          /tmp/projectx-phase3-venv/bin/python -m pip install -r requirements-service.txt
+      - name: Build production Next.js
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+      - name: Exercise real authenticated browser and HTTP boundaries
+        env:
+          PROJECTX_TEST_PYTHON: /tmp/projectx-phase3-venv/bin/python
+        run: node tests/e2e/phase3.mjs

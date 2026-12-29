@@ -489,3 +489,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Reuse one token across many acquisitions (fewer API calls, larger credential lifetime/scope), or cache an App token (unnecessary for this bounded operator path). The extra network call and strict single-repository checks deliberately fail closed; organization-wide/enterprise installations are not supported. If revocation fails, GitHub's token expiry is the final fallback; investigate before retrying.
 
 **Validation:** Mock HTTP tests verify scope/count, extra permission refusal, revocation after successful/failed acquisition, failure on unsuccessful revocation and private-key file permissions. The separate live verification will exercise actual GitHub with the owner's provisioned App.
+
+## ADR-041 — Authenticated production-build integration harness
+
+**Decision:** Add a disposable integration harness that starts independent real Next.js, FastAPI and worker processes on loopback with fresh secrets and a private temporary SQLite/artifact directory. Seed two standard Auth.js encrypted JWE session cookies for synthetic identities with resolved user IDs, using the library's actual encoder. Do not add a test login or an auth bypass to the application. Test the actual browser/API/session path and independent worker, not a mocked fetch response. CI installs a pinned Playwright version and Chromium only for testing.
+
+**Why:** Authenticated route and UI behavior cannot be established by anonymous smoke tests or mocks alone. A seeded genuine session tests cryptographic cookie verification, session callback serialization, user isolation, BFF mutation/identity handling, actual execution/evidence and browser behavior without requiring live OAuth secrets or a MongoDB account. It intentionally does not exercise GitHub OAuth consent/callback or initial DB user creation.
+
+**Alternatives:** Always test real interactive OAuth in CI (requires fragile external authorization and sensitive credentials), or add a test-only provider (risks an accidental production bypass and changes auth behavior). Test sessions are created only out of process with a random secret; all test services and data are temporary and never public. The user-driven live OAuth checkpoint remains mandatory.
+
+**Validation:** Production Next build plus the authenticated HTTP run passed locally: token redaction, no/expired/tampered/bearer-only session refusal, origin/strict input gates, owner isolation, cancel/recover/retry, both fixture runtimes, digest verification, SSE replay, raw signed ingress/deduplication, static index context and revocation. Local Chromium binary is missing; the separately triggered GitHub Actions browser run must be inspected before claiming success.
