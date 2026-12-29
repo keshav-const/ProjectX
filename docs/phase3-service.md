@@ -114,3 +114,15 @@ node tests/e2e/phase3.mjs
 ```
 
 The harness uses fresh random secrets, two genuine Auth.js JWE cookies for synthetic identities, separate API/worker processes, and temporary private state. It does not modify OAuth configuration, use real App credentials, execute fetched source or add a login bypass. The authenticated HTTP suite verifies the actual session and service path. The dedicated workflow exercises the production-build UI in Chromium. Interactive GitHub OAuth, actual App installation and live public webhook delivery remain separate acceptance checks.
+
+### Offline retention
+
+For single-host development, stop the API, worker, and indexing processes and take an operator-controlled private backup before applying retention:
+
+```sh
+python -m investigation_service.retention --days 30
+# Review counts; only after confirming quiescence and the exact private root:
+python -m investigation_service.retention --days 30 --apply --confirm-quiesced
+```
+
+Dry-run is the default. The command deletes old or revoked GitHub inbox/index references and unreferenced eligible artifacts, preserves job evidence and all revocation tombstones, and prints only counts. It does not delete existing jobs, erase backups or provide secure-wipe guarantees. Non-revoked webhook delivery IDs age out with their inbox record; old redelivery can recreate metadata, so do not use this as a complete production replay/retention policy.
