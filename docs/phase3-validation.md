@@ -68,3 +68,35 @@ The [decision log](../decision.md) explains why each was selected, alternatives,
 5. Only then expand toward Phase 4 AI-led investigation with explicit budgets, hypotheses, cited context, proposed witnesses, approval and evaluation. No automatic witness generation or execution in Phase 3.
 
 A completed job is not necessarily a reproduced bug; its evidence verdict remains independent of the operational lifecycle. A content hash is integrity evidence, not a proof of trustworthy execution. The original reviewer and local evidence import remain intact.
+
+## Continuation — authenticated integration hardening (2026-12-30)
+
+The following changes extend the controlled prototype; the prior checkpoint remains historical evidence. They do not claim actual GitHub App credentials were configured or that the product was hosted.
+
+| Published commit | Implementation | Decision |
+| --- | --- | --- |
+| `a5893d8` | Browser session OAuth credential redaction and server-side matched cookie retrieval | ADR-037 |
+| `d8095cb` | Bounded signed public webhook ingress | ADR-038 |
+| `10dc081` | Durable installation/repository revocation tombstones | ADR-039 |
+| `a6cf3d6` | Independent installation repository scope verification and post-acquisition token revocation | ADR-040 |
+| `afbe51b` | Production-build authenticated HTTP/Chromium integration harness | ADR-041 |
+| `3fbb5fa` | Owner-provisioned live App acceptance CLI, CI gate and setup runbook | ADR-042 |
+| `6c1de51` | Offline source retention and reference-safe artifact maintenance | ADR-043 |
+| `f16cfa4` | Clear stale context after refresh and bind display to current authenticated owner | ADR-044 |
+| `89b12b7` | Separate live static acquisition from HTTPS webhook delivery acceptance | ADR-045 |
+| `38f82e4` | Explicit accessible fixture selector name following real Chromium failure | ADR-046 |
+
+### Observed regression and integration evidence
+
+- Local service discovery: 30 discovered, 29 passed, one dedicated live test intentionally skipped.
+- Local investigator discovery: 67 discovered, 56 passed, 11 dedicated live tests intentionally skipped. Node tests: 22 passed. TypeScript typecheck and focused lint passed; unrelated legacy lint debt not asserted clean.
+- Next.js production build passed. Actual separate production Next.js, FastAPI and worker processes passed the authenticated HTTP integration twice, using real encrypted Auth.js JWE sessions for two synthetic identities. Confirmed OAuth-token omission from browser session JSON; no, expired, tampered and bearer-only session refusal; cross-origin/extra-field refusal; wrong-owner refusal; cancel, interrupted-attempt recovery, retry, both fixture runtime reports, exact SHA-256 evidence and SSE cursor replay; signed byte-preserving Next.js webhook ingress, replay/deduplication, owner-scoped static context, and signed suspension revocation. No actual OAuth consent/callback, MongoDB upsert or live GitHub App was used.
+- Actual dedicated Linux isolated worker run [52589566500](https://github.com/keshav-const/ProjectX/actions/runs/52589566500): 11 live probes passed in 14.013s, both queued runtime fixtures passed the single integration test in 5.189s. One CPU, 512 MiB memory, swap off, PID cap 64 and empty final container inventory verified. Image `sha256:92ab00421cb85396ff82e9151725c4218ba2bfd5fc086d95ff3502716065f93a`. Scope remains controlled synthetic fixtures.
+- Latest dedicated Linux run [52590184014](https://github.com/keshav-const/ProjectX/actions/runs/52590184014) on the final code commit also passed: 11 live probes in 15.007s and the two-runtime queued integration in 5.760s. Host controls and empty labeled container inventory were repeated. Image `sha256:b7ec52560031ad5de9ba40b91411548b0f6fea629349b6c7baf457cad27a0781`.
+- Initial completed Chromium run [52590184022](https://github.com/keshav-const/ProjectX/actions/runs/52590184022) passed the production build and authenticated HTTP checks but failed locating the implicit fixture selector label. ADR-046 added an explicit accessible name and switched the browser locator to the combobox role. Earlier CI runs cancelled by subsequent incremental branch pushes are not counted as passes.
+- **Successful actual Chromium run [52590883451](https://github.com/keshav-const/ProjectX/actions/runs/52590883451)** on `38f82e4`: production build, actual Auth.js session authentication and credential redaction/refusal, cancellation/interruption/retry/SSE, browser submissions and verified reports for both Python and TypeScript, two-user isolation, indexed context UI, public signed ingress/dedup and clearing stale context after signed revocation all passed. This is actual browser execution on the production build with synthetic Auth.js JWE sessions and a synthetic signed GitHub event, not real OAuth consent or a GitHub-generated webhook.
+- The owner-enabled live App workflow [52590183856](https://github.com/keshav-const/ProjectX/actions/runs/52590183856) was skipped because the explicit owner opt-in is not configured. This is a genuine blocker, not a passing live integration. See [the secure setup and verification runbook](phase3-live-setup.md).
+
+The OAuth leak identified in the earlier checkpoint is fixed. Retention has been implemented and tested with temporary state only; no user data was purged. Production distributed scheduling, operational backup/restore, TLS/hosting, observability, credential rotation and independent isolation review remain open. No deployment or merge performed.
+
+The real App acceptance CLI is ready. A browser attempt to reach GitHub developer settings reached GitHub sign-in, not an authenticated developer settings page. The repository connector does not provide project-owned App secrets. No App registration, installation, OAuth consent or live webhook delivery has been performed; the owner must provision the App and credentials securely (and a hosted HTTPS endpoint for webhook delivery). No Phase 4 automation has been enabled.

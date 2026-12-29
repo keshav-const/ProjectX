@@ -2,10 +2,11 @@
 
 ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. V2 includes commit-pinned Python and native TypeScript differential witnesses, bounded execution, immutable input manifests, and an evidence viewer. Experimental Docker/gVisor (runsc) execution passed dedicated synthetic isolation probes, but is not approved for arbitrary untrusted code.
 
-Phase 3 adds an internal FastAPI service, transactional single-host SQLite queue, independent trusted-fixture worker, owner-scoped evidence, SSE progress and a Next.js job dashboard. Signed GitHub App issue/PR intake and bounded, operator-run static source indexing are implemented; real App credentials and production deployment are not configured. The web API only accepts compiled-in synthetic fixtures. The AI investigation loop remains Phase 4.
+Phase 3 adds an internal FastAPI service, transactional single-host SQLite queue, independent trusted-fixture worker, owner-scoped evidence, SSE progress and a Next.js job dashboard. Signed public webhook ingress, durable installation revocation, narrow GitHub App source acquisition, bounded operator-run static indexing and offline retention are implemented. The authenticated production-build HTTP and Chromium integration harness passed with real Auth.js encrypted synthetic sessions; a live owner-provisioned App, actual OAuth consent/callback and public webhook deployment remain separate acceptance gates. The web API only accepts compiled-in synthetic fixtures. The AI investigation loop remains Phase 4.
 
 - [Phase 3 service and integration runbook](docs/phase3-service.md)
 - [Phase 3 validation evidence](docs/phase3-validation.md)
+- [Owner-provisioned live GitHub App and OAuth setup](docs/phase3-live-setup.md)
 - [Local investigator quickstart](docs/local-investigation.md)
 - [Architecture and evidence contract](docs/architecture-v2.md)
 - [Technical decisions and alternatives](decision.md)

@@ -23,7 +23,7 @@ See [execution security and incremental delivery](execution-security.md) for dep
 
 Phase 2 implementation is available on the feature branch. Dedicated synthetic live validation has demonstrated specific controls. Security acceptance remains blocked on independent review, release provenance and hosted-use gates. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
 
-## Milestone 3 — Investigation service and repository intelligence (local prototype implemented)
+## Milestone 3 — Investigation service and repository intelligence (integration hardening; live owner setup pending)
 
 - [x] Internal authenticated FastAPI job API and Next.js BFF; strict fixture-only contracts.
 - [x] Single-host transactional SQLite queue, owner-scoped job state, cancellation, retries, fencing, events and recovery.
@@ -32,10 +32,15 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Native Python/TypeScript syntax indexing, best-effort import edges and syntactic calls, bounded source/test context retrieval.
 - [x] Operator index publication, owner-scoped context API, SSE progress and Next.js investigation dashboard.
 - [x] API/worker integration tests, metadata-only request logging and real local two-process HTTP smoke.
-- [ ] Configure real GitHub App installation, webhook ingress, revocation/retention and authenticated end-to-end browser QA.
+- [x] Narrow signed public webhook ingress, persisted negative authorization tombstones, strict one-repository token scope validation and token revocation after acquisition.
+- [x] Server-only OAuth credential retrieval, authenticated production-build HTTP integration with real encrypted synthetic Auth.js sessions, offline (dry-run-first) reference-safe source retention and owner-scoped UI state.
+- [x] Actual production-build Chromium authenticated seeded-session acceptance (both fixtures, evidence, owner isolation, indexed context and revocation refresh).
+- [x] Owner-provisioned live App validation CLI, optional environment-protected Actions gate and secure configuration runbook.
+- [ ] Actual GitHub App registration/installation and real source acquisition with owner-provisioned credentials; real HTTPS webhook deliver-and-persist proof.
+- [ ] Real interactive GitHub OAuth consent, callback, MongoDB user upsert and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
 
-See [service runbook](phase3-service.md) and [validation evidence](phase3-validation.md). No arbitrary repository/witness execution, external deployment or automatic AI generation.
+See [service runbook](phase3-service.md), [validation evidence](phase3-validation.md) and [live setup](phase3-live-setup.md). No arbitrary repository/witness execution, external deployment or automatic AI generation.
 
 ## Milestone 4 — Applied AI investigation loop
 

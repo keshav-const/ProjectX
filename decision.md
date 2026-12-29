@@ -549,3 +549,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** A generic CSS locator could bypass the naming issue but would conceal an accessibility ambiguity. Explicitly label the existing select instead, without changing the UI styling or test assertions.
 
 **Validation:** Typecheck, focused frontend lint and syntax-check the harness. The full Chromium flow must rerun successfully before accepting the browser gate.
+
+## ADR-047 — Record observed authenticated browser acceptance; hold external gates open
+
+**Decision:** Record the passed production-build HTTP and Chromium acceptance on the feature branch, including the earlier selector failure and actual successful rerun. Mark credential redaction, public signed ingress, monotonic revocation, private App token scope verification, offline retention, and the seeded-session browser flow implemented and tested. Keep live project-owned App registration, actual GitHub API acquisition, GitHub-generated HTTPS delivery and interactive OAuth/MongoDB callback acceptance blocked on owner-controlled credentials and hosting. Keep production infrastructure and independent isolation approval separate.
+
+**Why:** The browser test ran real processes and seeded standard encrypted Auth.js cookies rather than bypassing auth, but it cannot demonstrate the actual OAuth exchange or external App authorization. GitHub developer settings required separate sign-in; the repository connection cannot supply ProjectX's own App key. Describing synthetic webhook/credential tests as a live GitHub integration would be inaccurate.
+
+**Alternatives:** Wait until all real external credentials are available before testing any application functionality, or mark the external integration successful from mocks; both obscure useful evidence and outstanding work. Publish the verified narrow slice and an exact owner-controlled setup procedure, without merging or enabling autonomous execution.
+
+**Validation:** [Chromium workflow 52590883451](https://github.com/keshav-const/ProjectX/actions/runs/52590883451) passed both fixture submissions and evidence display, cross-owner boundaries, static context, revocation refresh and authenticated HTTP checks. Dedicated [runsc workflow 52590184014](https://github.com/keshav-const/ProjectX/actions/runs/52590184014) passed all 11 probes and both isolated queued runtime fixtures. [Live App workflow 52590183856](https://github.com/keshav-const/ProjectX/actions/runs/52590183856) was skipped; no external integration claim. [Setup](docs/phase3-live-setup.md) and [validation](docs/phase3-validation.md) capture remaining gates.

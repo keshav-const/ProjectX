@@ -95,9 +95,14 @@ flowchart LR
   E --> H[Private content-addressed artifacts]
   H --> C
   D --> C
-  I[Signed GitHub App webhook] --> J[Owner-scoped inbox]
+  I[Signed GitHub App webhook] --> W[Fixed public Next.js webhook ingress]
+  W --> J[Owner-scoped inbox and revocation tombstones]
   J --> K[Operator-only read-only pinned source indexing]
   K --> H
 ```
 
 The API does not invoke a subprocess or accept user-generated source. A job completion is distinct from the evidence verdict. The GitHub App adapter only retrieves authorized immutable source for static analysis, with operator authorization and explicit revision selection; it cannot enqueue execution jobs. The native AST index is selective and syntactic. All persistence is private single-host SQLite/filesystem, not a distributed queue or production artifact service. See [Phase 3 runbook](phase3-service.md).
+
+### Phase 3 credential and data lifecycle hardening
+
+Public webhook ingress and authenticated browser job operations are separate routes. The ingress checks a raw-byte signature and forwards only the fixed internal webhook endpoint; both layers verify signatures. The browser session no longer serializes the OAuth provider credential; existing review APIs resolve it server-side from the encrypted cookie and require matched identity. The GitHub App private key lives only in operator acquisition, with single-repository token verification and post-acquisition revocation. Installation tombstones hide previous source metadata and block further indexing. Offline retention removes eligible old or revoked references without deleting live job evidence. The synthetic-session test harness creates real Auth.js JWEs out of process; no in-app test login is introduced. See [live setup](phase3-live-setup.md) for the distinct external integration gates.
