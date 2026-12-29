@@ -123,7 +123,7 @@ export default function InvestigationJobs({onReport}:{onReport:(report:Investiga
     {ready&&<>
       <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();void submit();}}>
         <label className="flex flex-col gap-1 text-xs text-fg-muted">Fixture
-          <select className={control} value={fixture} onChange={e=>setFixture(e.target.value as Job["fixture"])}>
+          <select aria-label="Fixture" className={control} value={fixture} onChange={e=>setFixture(e.target.value as Job["fixture"])}>
             <option value="payment-python">Duplicate payment · Python</option>
             <option value="payment-typescript">Duplicate payment · TypeScript</option>
           </select>

@@ -539,3 +539,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Require the whole external deployment before any App validation, or use a mock event as live evidence. Neither gives an incremental, honest acceptance path. Source authorization remains mandatory in both modes.
 
 **Validation:** Unit verification permits inactive-event App registration for source-only checks, and refuses it when actual delivery acceptance is requested.
+
+## ADR-046 — Explicit accessible fixture control name
+
+**Decision:** Use a stable explicit accessible name for the fixture selector and locate it by the actual combobox role in the browser test.
+
+**Why:** Real Chromium run 52590184022 authenticated and passed the HTTP cancellation/recovery checks, but timed out trying to locate the implicitly labelled fixture control; a nested label can incorporate the option text in its computed accessible name. A semantic control name is better for assistive technology and reliable end-to-end testing than using a CSS class or positional selector.
+
+**Alternatives:** A generic CSS locator could bypass the naming issue but would conceal an accessibility ambiguity. Explicitly label the existing select instead, without changing the UI styling or test assertions.
+
+**Validation:** Typecheck, focused frontend lint and syntax-check the harness. The full Chromium flow must rerun successfully before accepting the browser gate.

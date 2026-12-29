@@ -136,7 +136,7 @@ async function browserFlow(){
     // Reload to clear any previous evidence report before checking the new one.
     await page.reload();
     await page.getByRole("button",{name:"Start investigation"}).waitFor({timeout:15_000});
-    await page.getByLabel("Fixture",{exact:true}).selectOption(fixture);
+    await page.getByRole("combobox",{name:"Fixture",exact:true}).selectOption(fixture);
     const submitted=page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==="POST"&&r.status()===202);
     await page.getByRole("button",{name:"Start investigation"}).click();
     const job=await (await submitted).json();
