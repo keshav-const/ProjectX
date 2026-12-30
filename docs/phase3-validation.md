@@ -158,3 +158,18 @@ This is live external GitHub API evidence, not a simulated response. It proves t
 The [fresh runsc validation 52744626150](https://github.com/keshav-const/ProjectX/actions/runs/52744626150) on the same commit passed all 11 dedicated probes (14.704 s) and the isolated queued two-runtime integration (5.727 s). Final labeled container inventory was empty. Candidate image: `sha256:5ebb1897fdc8472ef0c5705a36df505e9c7fdb3f4fd0661d704916e0cb48400f`. Local investigation-service discovery passed 32 tests with one intentional live skip. [Authenticated Chromium run 52744626139](https://github.com/keshav-const/ProjectX/actions/runs/52744626139) also passed the production build, authenticated HTTP boundaries, both fixture evidence reports, owner isolation and static context with synthetic sessions. All three latest CI workflows passed on the same code commit.
 
 **Remaining acceptance:** real HTTPS webhook delivery plus authenticated inbox persistence, real interactive OAuth callback and MongoDB upsert, and production deployment/security approval. The source-only acceptance is complete, not the full hosted Phase 3. Keep Phase 4 witness execution disabled until appropriate review.
+
+## Hosted OAuth/webhook preparation — 2026-12-30
+
+The owner prefers hosted acceptance due to limited local RAM and needs fresh OAuth/Atlas credentials. The branch now has a development-only webhook relay, strict owner identity resolution, hosted read-only mode, protected identity proof and a single-container hosted image. The current code makes no real external OAuth request or live webhook claim. See [hosted setup](phase3-hosted-setup.md) and [persistence roadmap](persistence-roadmap.md).
+
+| Evidence | Result |
+| --- | --- |
+| Local relay HTTP tests | 3 passed; exact-signed bytes, restricted route/headers, oversized-body refusal |
+| Local identity/config tests and typecheck | Passed; owner scope, dedicated Atlas database, secret separation, grant restrictions |
+| Local build and authenticated HTTP integration | Passed both fixtures, real encrypted synthetic sessions, owner-isolated context and hosted-mode write/model refusal |
+| [Chromium 52749404001](https://github.com/keshav-const/ProjectX/actions/runs/52749404001), code `97d7def` | Passed production build and authenticated browser flow, including hosted owner-only/read-only boundary. Synthetic sessions are not OAuth/DB proof. |
+| [Runsc 52749404340](https://github.com/keshav-const/ProjectX/actions/runs/52749404340), code `97d7def` | Passed 11 dedicated isolation probes (22.302 s), both queued runtime fixtures (8.213 s), empty final container inventory. Candidate image `sha256:2f4ad72401514522a9f013c6ab21e6b5a5402bcfa914e8f8acdbf85565ccaca5`. |
+| [Hosted image 52750123469](https://github.com/keshav-const/ProjectX/actions/runs/52750123469), code `8917675` | **Passed actual Docker build/start on a disposable runner.** Container served production Next.js, rejected unauthenticated identity/job/GitHub ingress, accepted and deduplicated a signed synthetic issue, persisted exactly one inbox row and zero jobs, and confirmed private FastAPI is not listening on the container network interface. No worker, real OAuth or live MongoDB connection was used. |
+
+The real App source acquisition from the previous checkpoint remains green. Actual public HTTPS delivery, real OAuth consent and persisted identity/owner mapping still require the owner-controlled hosting service, Atlas URI, OAuth App and webhook configuration. No platform account, paid hosting, credentials or deployment was created by the repository integration. Production persistence migration remains a separate recommendation (ADR-057), not an implemented RDS deployment.
