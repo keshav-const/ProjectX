@@ -10,23 +10,26 @@ from pathlib import Path
 import httpx
 import jwt
 from .github_intake import Grant
-from .github_source import GitHubApiError,GitHubSource,app_assertion,read_private_key
+from .github_source import GitHubApiError,GitHubSourcePolicyError,GitHubSource,app_assertion,read_private_key
 from .repo_index import build_index,search_index
 
 REQUIRED={"contents","issues","pull_requests","metadata"}
 
 class LiveCheckFailure(ValueError):
     """Only fixed stage labels and numeric HTTP status are safe to report."""
-    def __init__(self,stage,status=None):
+    def __init__(self,stage,status=None,policy=None):
         super().__init__(f"Live check failed at {stage}" +
-                         (f" (GitHub HTTP {status})" if status is not None else ""))
+                         (f" (GitHub HTTP {status})" if status is not None else "") +
+                         (f" (policy: {policy})" if policy in GitHubSourcePolicyError.MESSAGES else ""))
 
 
 def checked(stage,operation,report):
     try:
         result=operation()
     except (ValueError,KeyError,OSError,httpx.HTTPError,jwt.PyJWTError,TypeError,AttributeError) as exc:
-        raise LiveCheckFailure(stage,exc.status if isinstance(exc,GitHubApiError) else None) from None
+        raise LiveCheckFailure(stage,
+                               exc.status if isinstance(exc,GitHubApiError) else None,
+                               exc.code if isinstance(exc,GitHubSourcePolicyError) else None) from None
     report(f"Live GitHub App stage passed: {stage}")
     return result
 

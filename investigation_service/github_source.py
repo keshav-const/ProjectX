@@ -23,6 +23,7 @@ MAX_FILES=80
 MAX_FILE_BYTES=96*1024
 MAX_SOURCE_BYTES=768*1024
 MAX_TREE_ENTRIES=10000
+MAX_INSTALLATION_TOKEN_BYTES=8192
 SUPPORTED=(".py",".ts",".mts",".cts",".tsx")
 
 @dataclass(frozen=True)
@@ -62,6 +63,42 @@ class GitHubApiError(ValueError):
         super().__init__(message)
 
 
+class GitHubSourcePolicyError(ValueError):
+    """Fixed rejection codes, independent of the credential and response data."""
+    MESSAGES={
+        "response_budget":"GitHub response exceeds budget",
+        "response_shape":"Invalid GitHub response",
+        "credential_format":"Invalid installation credential",
+        "credential_permissions":"Installation token not narrowly read-only",
+        "repository_scope":"Installation credential repository scope mismatch",
+        "repository_identity":"GitHub repository identity mismatch",
+        "commit_identity":"GitHub commit identity mismatch",
+        "tree_identity":"Tree is truncated, oversized or mismatched",
+        "tree_path":"Invalid or colliding Git tree path",
+        "blob_descriptor":"Invalid blob descriptor",
+        "acquisition_deadline":"Source acquisition exceeded deadline",
+        "blob_identity":"Blob identity mismatch",
+        "blob_content":"Git blob content mismatch",
+    }
+
+    def __init__(self,code):
+        super().__init__(self.MESSAGES[code])
+        self.code=code
+
+
+def installation_bearer(token):
+    """Opaque bearer token, bounded and safe to transmit in an HTTP header.
+
+    GitHub now issues JWT-shaped installation tokens as well as legacy tokens.
+    Do not parse claims, infer permissions from prefixes, or require a fixed
+    length. Scope and validity are established against the GitHub API itself.
+    """
+    if (not isinstance(token,str) or not token or len(token)>MAX_INSTALLATION_TOKEN_BYTES
+            or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*",token)):
+        raise GitHubSourcePolicyError("credential_format")
+    return token
+
+
 class GitHubSource:
     def __init__(self,client:httpx.Client, app_id:str,private_key:bytes):
         self.client=client;self.app_id=app_id;self.private_key=private_key
@@ -74,10 +111,11 @@ class GitHubSource:
             if not 200<=response.status_code<300:raise GitHubApiError(response.status_code)
             data=bytearray()
             for chunk in response.iter_bytes(chunk_size=65536):
-                if len(data)+len(chunk)>limit:raise ValueError("GitHub response exceeds budget")
+                if len(data)+len(chunk)>limit:raise GitHubSourcePolicyError("response_budget")
                 data.extend(chunk)
-        result=json.loads(data)
-        if not isinstance(result,dict):raise ValueError("Invalid GitHub response")
+        try:result=json.loads(data)
+        except (ValueError,UnicodeError):raise GitHubSourcePolicyError("response_shape") from None
+        if not isinstance(result,dict):raise GitHubSourcePolicyError("response_shape")
         return result
 
     def _revoke_token(self,token):
@@ -93,20 +131,18 @@ class GitHubSource:
         result=self._request("POST",f"/app/installations/{grant.installation_id}/access_tokens",
                             app_assertion(self.app_id,self.private_key),limit=65536,
                             body={"repository_ids":[grant.repository_id],"permissions":{"contents":"read"}})
-        token=result.get("token")
-        if not isinstance(token,str) or not token or len(token)>2048 or not re.fullmatch(r"[A-Za-z0-9_-]+",token):
-            raise ValueError("Invalid installation credential")
+        token=installation_bearer(result.get("token"))
         try:
             permissions=result.get("permissions")
             if (not isinstance(permissions,dict) or permissions.get("contents")!="read"
                     or any(key not in ("contents","metadata") or value!="read" for key,value in permissions.items())):
-                raise ValueError("Installation token not narrowly read-only")
+                raise GitHubSourcePolicyError("credential_permissions")
             scope=self._request("GET","/installation/repositories?per_page=2",token,limit=256*1024)
             repos=scope.get("repositories")
             if (scope.get("total_count")!=1 or not isinstance(repos,list) or len(repos)!=1
                     or repos[0].get("id")!=grant.repository_id
                     or repos[0].get("full_name","").lower()!=grant.repository.lower()):
-                raise ValueError("Installation credential repository scope mismatch")
+                raise GitHubSourcePolicyError("repository_scope")
             yield token
         finally:
             self._revoke_token(token)
@@ -120,38 +156,40 @@ class GitHubSource:
         prefix="/repos/"+grant.repository
         repo=self._request("GET",prefix,token,limit=128*1024)
         if repo.get("id")!=grant.repository_id or repo.get("full_name","").lower()!=grant.repository.lower():
-            raise ValueError("GitHub repository identity mismatch")
+            raise GitHubSourcePolicyError("repository_identity")
         resolved=self._request("GET",prefix+"/git/commits/"+commit,token)
         tree=resolved.get("tree",{}).get("sha")
         if resolved.get("sha")!=commit or not isinstance(tree,str) or not SHA.fullmatch(tree):
-            raise ValueError("GitHub commit identity mismatch")
+            raise GitHubSourcePolicyError("commit_identity")
         response=self._request("GET",prefix+"/git/trees/"+tree+"?recursive=1",token)
         entries=response.get("tree")
         if response.get("sha")!=tree or response.get("truncated") is not False or not isinstance(entries,list) or len(entries)>MAX_TREE_ENTRIES:
-            raise ValueError("Tree is truncated, oversized or mismatched")
+            raise GitHubSourcePolicyError("tree_identity")
         selected=[]; skipped=0; total=0; seen=set()
         for entry in sorted(entries,key=lambda e:e["path"]):
-            path=entry["path"]; key=_canonical(path)
-            if key in seen:raise ValueError("Colliding Git tree path")
+            path=entry["path"]
+            try:key=_canonical(path)
+            except ValueError:raise GitHubSourcePolicyError("tree_path") from None
+            if key in seen:raise GitHubSourcePolicyError("tree_path")
             seen.add(key)
             if entry.get("type")!="blob" or entry.get("mode") not in ("100644","100755") or not path.endswith(SUPPORTED):
                 continue
             if any(p in {"node_modules","vendor","dist","build",".next",".git","__pycache__",".venv"} for p in path.split("/")):
                 skipped+=1;continue
             size,sha=entry.get("size"),entry.get("sha")
-            if type(size) is not int or size<0 or not isinstance(sha,str) or not SHA.fullmatch(sha):raise ValueError("Invalid blob descriptor")
+            if type(size) is not int or size<0 or not isinstance(sha,str) or not SHA.fullmatch(sha):raise GitHubSourcePolicyError("blob_descriptor")
             if size>MAX_FILE_BYTES or len(selected)>=MAX_FILES or total+size>MAX_SOURCE_BYTES:
                 skipped+=1;continue
             selected.append((path,sha,size));total+=size
         files=[]
         deadline=time.monotonic()+90
         for path,sha,size in selected:
-            if time.monotonic()>deadline:raise ValueError("Source acquisition exceeded deadline")
+            if time.monotonic()>deadline:raise GitHubSourcePolicyError("acquisition_deadline")
             blob=self._request("GET",prefix+"/git/blobs/"+sha,token,limit=256*1024)
-            if blob.get("sha")!=sha or blob.get("size")!=size or blob.get("encoding")!="base64":raise ValueError("Blob identity mismatch")
+            if blob.get("sha")!=sha or blob.get("size")!=size or blob.get("encoding")!="base64":raise GitHubSourcePolicyError("blob_identity")
             data=base64.b64decode(blob["content"].replace("\n",""),validate=True)
             if len(data)!=size or hashlib.sha1(f"blob {size}\0".encode()+data).hexdigest()!=sha:
-                raise ValueError("Git blob content mismatch")
+                raise GitHubSourcePolicyError("blob_content")
             try: source=data.decode("utf-8")
             except UnicodeError:
                 skipped+=1;continue

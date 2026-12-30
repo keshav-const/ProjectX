@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 import httpx
-from investigation_service.github_source import GitHubSource,app_assertion,read_private_key
+from investigation_service.github_source import GitHubSource,GitHubSourcePolicyError,MAX_INSTALLATION_TOKEN_BYTES,app_assertion,read_private_key
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 import jwt
@@ -17,7 +17,7 @@ class GitHubSourceTests(unittest.TestCase):
         self.grant=Grant(12,34,"owner/repo","alice")
         self.commit="a"*40;self.tree="b"*40;self.data=b"def total(): return 1\n";self.sha=hashlib.sha1(f"blob {len(self.data)}\0".encode()+self.data).hexdigest()
         self.truncated=False;self.corrupt=False;self.broad_scope=False;self.extra_permission=False;self.revoke_failed=False
-        self.requests=[]
+        self.requests=[];self.token="installation"
         self.client=httpx.Client(transport=httpx.MockTransport(self.handle))
         self.addCleanup(self.client.close)
         self.source=GitHubSource(self.client,"app",b"test")
@@ -30,8 +30,8 @@ class GitHubSourceTests(unittest.TestCase):
             self.assertEqual(json.loads(request.content),{"repository_ids":[34],"permissions":{"contents":"read"}})
             permissions={"contents":"read","metadata":"read"}
             if self.extra_permission: permissions["issues"]="read"
-            return httpx.Response(201,json={"token":"installation","permissions":permissions})
-        self.assertEqual(request.headers["Authorization"],"Bearer installation")
+            return httpx.Response(201,json={"token":self.token,"permissions":permissions})
+        self.assertEqual(request.headers["Authorization"],"Bearer "+self.token)
         if path=="/installation/token":
             self.assertEqual(request.method,"DELETE")
             return httpx.Response(403 if self.revoke_failed else 204)
@@ -53,6 +53,29 @@ class GitHubSourceTests(unittest.TestCase):
         self.assertEqual(snapshot.files[0].source,self.data.decode())
         self.assertEqual(self.requests[-1].url.path,"/installation/token")
         with self.assertRaises(ValueError):self.source.acquire(self.grant,"main")
+
+    @patch("investigation_service.github_source.app_assertion",return_value="app-jwt")
+    def test_stateless_installation_token_is_opaque_and_revoked(self,_):
+        # Synthetic shape only: no real token, no JWT decoding or claims trust.
+        self.token="ghs_42_"+"a"*60+"."+"b"*300+"."+"c"*140
+        snapshot=self.source.acquire(self.grant,self.commit)
+        self.assertEqual(snapshot.files[0].git_sha,self.sha)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
+        self.assertEqual(self.requests[-1].headers["Authorization"],"Bearer "+self.token)
+        self.broad_scope=True
+        with self.assertRaisesRegex(GitHubSourcePolicyError,"scope mismatch"):
+            self.source.acquire(self.grant,self.commit)
+        self.assertEqual(self.requests[-1].url.path,"/installation/token")
+
+    @patch("investigation_service.github_source.app_assertion",return_value="app-jwt")
+    def test_malformed_bearer_never_transmitted(self,_):
+        for value in ("","bad token","bad\r\nHeader: value","bad\x00","nonascii-é","x"*(MAX_INSTALLATION_TOKEN_BYTES+1),None):
+            with self.subTest(kind=type(value).__name__):
+                self.token=value;self.requests.clear()
+                with self.assertRaises(GitHubSourcePolicyError) as failure:
+                    self.source.acquire(self.grant,self.commit)
+                self.assertEqual(failure.exception.code,"credential_format")
+                self.assertEqual(len(self.requests),1)
 
     @patch("investigation_service.github_source.app_assertion",return_value="app-jwt")
     def test_truncated_and_corrupt_refused(self,_):

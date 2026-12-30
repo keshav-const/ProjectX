@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch,Mock
 from investigation_service.github_intake import Grant
 from investigation_service.live_github_app import verify_registration,verify_delivery,checked,LiveCheckFailure
-from investigation_service.github_source import GitHubApiError
+from investigation_service.github_source import GitHubApiError,GitHubSourcePolicyError
 
 class LiveGateTests(unittest.TestCase):
     def setUp(self):
@@ -46,7 +46,8 @@ class LiveGateTests(unittest.TestCase):
         report.assert_called_once_with("Live GitHub App stage passed: stage")
         report.reset_mock()
         for error,expected in [(ValueError("sensitive credential"),"Live check failed at stage"),
-                               (GitHubApiError(403),"Live check failed at stage (GitHub HTTP 403)")]:
+                               (GitHubApiError(403),"Live check failed at stage (GitHub HTTP 403)"),
+                               (GitHubSourcePolicyError("credential_format"),"Live check failed at stage (policy: credential_format)")]:
             with self.subTest(error=type(error).__name__):
                 def denied():raise error
                 with self.assertRaises(LiveCheckFailure) as failure:
