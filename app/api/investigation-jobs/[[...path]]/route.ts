@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { hostedAcceptance } from "@/lib/authIdentity";
 import { serviceOrigin, serviceRoute, signServiceIdentity } from "@/lib/investigationService";
 
 export const runtime = "nodejs";
@@ -9,6 +10,7 @@ const error = (message: string, status: number) => Response.json({detail:message
 async function proxy(request: Request, {params}: Context) {
   const session=await auth();
   if (!session?.user?.id) return error("Sign in to manage investigations.",401);
+  if (hostedAcceptance() && request.method !== "GET") return error("Execution is disabled in hosted acceptance.",403);
   const parts=(await params).path ?? [];
   const path=serviceRoute(parts,request.method,new URL(request.url).searchParams);
   if (!path) return error("Unknown investigation operation.",404);

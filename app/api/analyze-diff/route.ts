@@ -16,6 +16,7 @@ import { connectMongo } from "@/lib/mongo";
 import { Repo } from "@/models/Repo";
 import { Analysis } from "@/models/Analysis";
 import { auth } from "@/auth";
+import { hostedAcceptance } from "@/lib/authIdentity";
 import { githubAccessToken } from "@/lib/githubSession";
 
 export const runtime = "nodejs";
@@ -54,6 +55,9 @@ export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
+  }
+  if (hostedAcceptance()) {
+    return Response.json({ error: "Model review is disabled in hosted acceptance." }, { status: 403 });
   }
   const userId = session.user.id;
   const accessToken = await githubAccessToken(request, session.user.id);

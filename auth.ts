@@ -2,7 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import { connectMongo } from "@/lib/mongo";
 import { User } from "@/models/User";
-import { githubOAuthIdentity, githubIdentityAllowed, hostedAcceptance } from "@/lib/authIdentity";
+import { githubOAuthIdentity, githubIdentityAllowed, hostedAcceptance, githubScopeAllowed } from "@/lib/authIdentity";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -13,7 +13,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
        // separate "Connect private repos" button which passes a wider scope at
        // signIn() time via authorizationParams. We then gate analyze/behavior
        // routes by owner/admin/push permission via lib/github.ts:checkRepoAccess.
-       authorization: { params: { scope: "read:user user:email public_repo" } },
+       authorization: { params: { scope: hostedAcceptance() ? "read:user user:email" : "read:user user:email public_repo" } },
     }),
   ],
   session: { strategy: "jwt" },
@@ -21,7 +21,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async signIn({ account, profile }) {
       if (account?.provider !== "github") return false;
       const id = githubOAuthIdentity(account.providerAccountId, profile?.id);
-      return id !== null && githubIdentityAllowed(id);
+      return id !== null && githubIdentityAllowed(id) && githubScopeAllowed(account.scope);
     },
     // Persist GitHub access token + numeric id on the JWT so route handlers can
     // call the GitHub API on the user's behalf without a second DB lookup.
@@ -30,7 +30,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // The provider account and verified OAuth profile must refer to the same
         // immutable GitHub identity. A fresh login must re-resolve the Mongo ID.
         const id = githubOAuthIdentity(account.providerAccountId, profile?.id);
-        if (account.provider !== "github" || id === null || !githubIdentityAllowed(id) || !account.access_token)
+        if (account.provider !== "github" || id === null || !githubIdentityAllowed(id) || !githubScopeAllowed(account.scope) || !account.access_token)
           return null;
         token.githubId = id;
         token.githubAccessToken = account.access_token;

@@ -24,3 +24,10 @@ export function githubIdentityAllowed(id: unknown, env: NodeJS.ProcessEnv = proc
   const allowed = numericGithubId(env.PROJECTX_ACCEPTANCE_OWNER_GITHUB_ID);
   return allowed !== null && actual === allowed;
 }
+
+// The acceptance app only needs identity/email, not OAuth repository access.
+export function githubScopeAllowed(scope: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!hostedAcceptance(env)) return true;
+  if (typeof scope !== "string") return false;
+  return scope.split(/[\s,]+/).filter(Boolean).every(s => s === "read:user" || s === "user:email");
+}

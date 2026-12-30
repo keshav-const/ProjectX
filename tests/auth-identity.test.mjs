@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { numericGithubId, githubOAuthIdentity, githubIdentityAllowed, hostedAcceptance } from "../lib/authIdentity.ts";
+import { numericGithubId, githubOAuthIdentity, githubIdentityAllowed, hostedAcceptance, githubScopeAllowed } from "../lib/authIdentity.ts";
 
 test("OAuth identities require matching positive safe-integer account and profile IDs",()=>{
   assert.equal(githubOAuthIdentity("123",123),123);
@@ -17,4 +17,13 @@ test("hosted acceptance restricts immutable owner identity and fails closed with
   assert.equal(githubIdentityAllowed(123,env),true);
   assert.equal(githubIdentityAllowed(456,env),false);
   assert.equal(githubIdentityAllowed(undefined,env),false);
+});
+
+test("hosted acceptance never authorizes OAuth repository scopes",()=>{
+  const env={PROJECTX_HOSTED_ACCEPTANCE:"1"};
+  assert.equal(githubScopeAllowed("read:user,user:email",env),true);
+  assert.equal(githubScopeAllowed("read:user public_repo",env),false);
+  assert.equal(githubScopeAllowed("repo",env),false);
+  assert.equal(githubScopeAllowed(undefined,env),false);
+  assert.equal(githubScopeAllowed("repo",{}),true);
 });

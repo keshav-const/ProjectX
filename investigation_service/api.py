@@ -31,7 +31,7 @@ async def bounded_body(request: Request, limit=MAX_BODY):
         body.extend(data)
     return bytes(body)
 
-def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None) -> FastAPI:
+def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None, intake_only: bool=False) -> FastAPI:
     if len(secret)<32: raise ValueError("Service signing secret must have at least 32 bytes")
     root=private_root(root)
     store=Store(root/"jobs.db")
@@ -67,10 +67,11 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
 
     @app.get("/health")
     def health():
-        return {"status":"ok","execution":"trusted-fixtures-only"}
+        return {"status":"ok","execution":"disabled" if intake_only else "trusted-fixtures-only"}
 
     @app.post("/v1/jobs",response_model=JobView,status_code=202)
     async def submit(request: Request, owner: str=Depends(identity), idempotency_key: str | None=Header(default=None)):
+        if intake_only:raise HTTPException(403,"Execution disabled in hosted acceptance")
         if not idempotency_key or not IDEMPOTENCY.fullmatch(idempotency_key):
             raise HTTPException(400,"Valid Idempotency-Key required")
         if request.headers.get("content-type","").split(";")[0]!="application/json":
@@ -119,10 +120,12 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
 
     @app.post("/v1/jobs/{job_id}/cancel",response_model=JobView)
     def cancel(job_id: str, owner: str=Depends(identity)):
+        if intake_only:raise HTTPException(403,"Execution disabled in hosted acceptance")
         return store.cancel(owner,job_id)
 
     @app.post("/v1/jobs/{job_id}/retry",response_model=JobView,status_code=202)
     def retry(job_id: str, owner: str=Depends(identity)):
+        if intake_only:raise HTTPException(403,"Execution disabled in hosted acceptance")
         return store.retry(owner,job_id)
 
     @app.get("/v1/jobs/{job_id}/artifact")
@@ -157,4 +160,5 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
 
 def app_from_env():
     return create_app(configured_root(),configured_secret(),github_grants=configured_grants(),
-                      webhook_secret=os.environ.get("PROJECTX_GITHUB_WEBHOOK_SECRET","").encode() or None)
+                      webhook_secret=os.environ.get("PROJECTX_GITHUB_WEBHOOK_SECRET","").encode() or None,
+                      intake_only=os.environ.get("PROJECTX_INTAKE_ONLY")=="1")

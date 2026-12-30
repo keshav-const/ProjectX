@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { isValidObjectId } from "mongoose";
 import { auth } from "@/auth";
+import { hostedAcceptance } from "@/lib/authIdentity";
 import { githubAccessToken } from "@/lib/githubSession";
 import { connectMongo } from "@/lib/mongo";
 import { Repo } from "@/models/Repo";
@@ -67,6 +68,9 @@ export async function GET(
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
+  }
+  if (hostedAcceptance()) {
+    return Response.json({ error: "Model review is disabled in hosted acceptance." }, { status: 403 });
   }
   const { id } = await ctx.params;
   if (!isValidObjectId(id)) {

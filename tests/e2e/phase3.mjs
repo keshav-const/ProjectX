@@ -48,8 +48,8 @@ const env={
   PROJECTX_GITHUB_GRANTS:JSON.stringify([grant]),
 };
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function start(command,args){
-  const proc=spawn(command,args,{env,stdio:["ignore","pipe","pipe"]});
+function start(command,args,overrides={}){
+  const proc=spawn(command,args,{env:{...env,...overrides},stdio:["ignore","pipe","pipe"]});
   processes.push(proc);
   // Discard output, including any incidental server diagnostics. Tests print
   // only explicit milestones, never session cookies or secret values.
@@ -243,6 +243,25 @@ IndexStore(Inbox(Store(root/"jobs.db"),configured_grants(),None),Artifacts(root)
   }
   assert.deepEqual(await json(await request("",bob),200),[]);
   console.log("Verified signed public ingress, deduplication, index authorization and durable revocation");
+  // Explicit hosted mode permits only the approved provider account and read
+  // operations, even with genuine encrypted test cookies. No live DB is used.
+  assert.equal((await fetch(web+"/api/acceptance/identity",{headers:{Cookie:cookieName+"="+alice}})).status,404);
+  const hostedPort=await port(),hosted="http://127.0.0.1:"+hostedPort;
+  start(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(hostedPort)],{
+    AUTH_URL:hosted,PROJECTX_WEB_ORIGIN:hosted,
+    PROJECTX_HOSTED_ACCEPTANCE:"1",PROJECTX_ACCEPTANCE_OWNER_GITHUB_ID:"101",
+  });
+  await waitFor(async()=> (await fetch(hosted+"/investigations")).ok,"hosted acceptance readiness");
+  const hostedHeaders={Cookie:cookieName+"="+alice,Origin:hosted,"Content-Type":"application/json","Idempotency-Key":"hosted-disabled"};
+  const hostedJobs=hosted+"/api/investigation-jobs";
+  assert.equal((await fetch(hostedJobs,{headers:hostedHeaders})).status,200);
+  assert.equal((await fetch(hostedJobs,{headers:{Cookie:cookieName+"="+bob}})).status,401);
+  assert.equal((await fetch(hostedJobs,{method:"POST",headers:hostedHeaders,body:'{"fixture":"payment-python"}'})).status,403);
+  for(const path of ["/api/analyze","/api/analyze-diff"]){
+    assert.equal((await fetch(hosted+path,{method:"POST",headers:hostedHeaders,body:"{}"})).status,403);
+  }
+  assert.equal((await fetch(hosted+"/api/acceptance/identity",{headers:hostedHeaders})).status,401);
+  console.log("Verified hosted owner-only, read-only acceptance boundary; synthetic identity is not MongoDB proof");
   console.log("Phase 3 "+(httpOnly?"authenticated HTTP":"authenticated Chromium")+" integration PASSED (synthetic sessions; no real OAuth exchange)");
 }finally{
   if(browser) await browser.close();
