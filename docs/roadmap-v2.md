@@ -37,8 +37,10 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Actual production-build Chromium authenticated seeded-session acceptance (both fixtures, evidence, owner isolation, indexed context and revocation refresh).
 - [x] Owner-provisioned live App validation CLI, optional environment-protected Actions gate and secure configuration runbook.
 - [x] Real read-only GitHub App source acquisition with owner-provisioned credentials. [Live run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) verified actual App/installation permissions, pinned Git objects, scope, revocation and static index/search (80 files, 360 symbols).
+- [x] Extract the OAuth identity store contract and test credential-free persistence failure/duplicate-race behavior.
+- [ ] PostgreSQL-first migration foundation for a fresh V2 environment (recommended; legacy-data decision pending). Disposable real PostgreSQL CI requires no owner credentials. See [persistence roadmap](persistence-roadmap.md).
 - [ ] Real HTTPS GitHub webhook delivery and authenticated inbox persistence.
-- [ ] Real interactive GitHub OAuth consent, callback, MongoDB user upsert and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
+- [ ] Real interactive GitHub OAuth consent, callback, persisted unique user identity in the selected database and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
 
 See [service runbook](phase3-service.md), [validation evidence](phase3-validation.md) and [live setup](phase3-live-setup.md). No arbitrary repository/witness execution, external deployment or automatic AI generation.
@@ -59,4 +61,4 @@ See [service runbook](phase3-service.md), [validation evidence](phase3-validatio
 - Add MCP tools for querying investigation status and fetching evidence only after API auth and schemas are stable.
 - Document deployment, observability, threat model, operational runbooks and measured results; publish resume bullets only for completed, demonstrated work.
 
-The owner-only hosted acceptance profile is documented in [hosted setup](phase3-hosted-setup.md). It is deliberately intake-only: a public HTTPS webhook and OAuth callback are not approval to run user code or model-driven tests.
+The existing MongoDB-compatible owner-only hosted acceptance profile is documented in [hosted setup](phase3-hosted-setup.md). It is deliberately intake-only: a public HTTPS webhook and OAuth callback are not approval to run user code or model-driven tests.

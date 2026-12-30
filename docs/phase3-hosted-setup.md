@@ -2,6 +2,8 @@
 
 This is an **owner-only read-only acceptance instance**, not the public production product. The goal is actual GitHub OAuth + MongoDB identity persistence, then signed GitHub App webhook delivery into its authorized inbox. The separately approved GitHub App static-acquisition workflow remains read-only. No worker or model review is enabled in this public development instance.
 
+> **Sequencing update:** If starting with a fresh V2 database, pause before creating Atlas infrastructure. The [persistence roadmap](persistence-roadmap.md) recommends validating the PostgreSQL target first; this runbook is still valid for the existing MongoDB-compatible implementation. Do not substitute a PostgreSQL connection string into the current Mongo-specific container. A revised runbook will accompany a tested SQL-backed hosted profile.
+
 ## 1. Choose hosting (no local build required)
 
 Use a single Docker web service running `Dockerfile.acceptance` from branch `projectx-v2`. Render or a comparable persistent container host can build this remotely; don't use Vercel/Netlify functions for the existing continuously running private API and local SQLite state. The image runs Next.js on the platform's public port and FastAPI on loopback port 8001. Never publish port 8001, expose a Docker socket, or start an execution worker. The platform terminates HTTPS.

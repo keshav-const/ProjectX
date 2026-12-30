@@ -109,4 +109,4 @@ Public webhook ingress and authenticated browser job operations are separate rou
 
 ### Production persistence direction
 
-See [persistence roadmap](persistence-roadmap.md): keep existing MongoDB user/review persistence and private SQLite during live acceptance, then validate a provider-neutral PostgreSQL schema for distributed investigation state. RDS PostgreSQL is a managed deployment option, not the database engine decision.
+See [persistence roadmap](persistence-roadmap.md): MongoDB and private SQLite remain the current implementation. For a fresh V2 environment, the recommendation is to build and CI-test provider-neutral PostgreSQL storage before provisioning live OAuth/webhook acceptance, rather than create a throwaway MongoDB. The OAuth identity persistence boundary is implemented; schema, SQL adapters, legacy-data decision and hosted cutover are still pending. RDS PostgreSQL is a managed deployment option, not the database engine decision.
