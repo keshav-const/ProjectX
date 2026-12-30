@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/phase3-authenticated-e2e.yml"
       - "tests/e2e/**"
+      - "tests/*.test.mjs"
       - "auth.ts"
       - "app/**"
       - "components/**"
@@ -43,6 +44,8 @@ jobs:
           npm ci
           npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
           npx --no-install playwright install --with-deps chromium
+      - name: Run credential-free application regression tests
+        run: npm test
       - name: Install Python service dependencies
         shell: bash
         run: |

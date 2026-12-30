@@ -1,7 +1,6 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
-import { connectMongo } from "@/lib/mongo";
-import { User } from "@/models/User";
+import { identityStore } from "@/lib/identityPersistence";
 import { githubOAuthIdentity, githubIdentityAllowed, hostedAcceptance, githubScopeAllowed } from "@/lib/authIdentity";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -28,7 +27,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, account, profile }) {
       if (account) {
         // The provider account and verified OAuth profile must refer to the same
-        // immutable GitHub identity. A fresh login must re-resolve the Mongo ID.
+        // immutable GitHub identity. A fresh login must re-resolve the persisted owner ID.
         const id = githubOAuthIdentity(account.providerAccountId, profile?.id);
         if (account.provider !== "github" || id === null || !githubIdentityAllowed(id) || !githubScopeAllowed(account.scope) || !account.access_token)
           return null;
@@ -48,34 +47,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         t.githubEmail = p.email ?? null;
         t.githubName = p.name ?? null;
       }
-      // Never issue a newly authenticated application identity until Mongo has
+      // Never issue a newly authenticated application identity until the store has
       // persisted the profile under its unique immutable provider ID.
       if (token.githubId && !token.userId) {
         try {
-          await connectMongo();
-          await User.init(); // ensure unique githubId index before concurrent upserts
           const t = token as Record<string, unknown>;
-          const update = { $set: {
+          token.userId = await identityStore.resolve(token.githubId, {
             email: (t.githubEmail as string | null | undefined) ?? null,
             name: (t.githubName as string | null | undefined) ?? null,
             login: (t.githubLogin as string | null | undefined) ?? null,
             avatarUrl: (t.githubAvatar as string | null | undefined) ?? null,
-          }};
-          let userDoc;
-          try {
-            userDoc = await User.findOneAndUpdate({ githubId: token.githubId }, update,
-              { upsert: true, new: true, runValidators: true });
-          } catch (error) {
-            // If two first logins raced on the unique provider key, resolve the
-            // winning row without inserting again. Never change its owner ID.
-            if ((error as { code?: number })?.code !== 11000) throw error;
-            userDoc = await User.findOneAndUpdate({ githubId: token.githubId }, update,
-              { new: true, runValidators: true });
-          }
-          if (!userDoc) throw new Error("Missing persisted identity");
-          token.userId = userDoc._id.toString();
+          });
         } catch {
-          // Auth.js handles the callback failure; never log Mongo URIs or raw provider errors.
+          // Auth.js handles the callback failure; never log database URIs or raw provider errors.
           throw new Error("GitHub identity persistence unavailable");
         }
       }
