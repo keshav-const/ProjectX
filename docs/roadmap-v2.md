@@ -58,3 +58,5 @@ See [service runbook](phase3-service.md), [validation evidence](phase3-validatio
 - Add optional patch validation and PR check only after baseline evidence is trustworthy. No automatic merge.
 - Add MCP tools for querying investigation status and fetching evidence only after API auth and schemas are stable.
 - Document deployment, observability, threat model, operational runbooks and measured results; publish resume bullets only for completed, demonstrated work.
+
+The owner-only hosted acceptance profile is documented in [hosted setup](phase3-hosted-setup.md). It is deliberately intake-only: a public HTTPS webhook and OAuth callback are not approval to run user code or model-driven tests.

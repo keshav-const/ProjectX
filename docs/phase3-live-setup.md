@@ -69,3 +69,7 @@ GitHub completed the rollout of longer stateless installation tokens in October 
 ### Recommended local development ingress
 
 Keep Next.js on local port 3000 and the internal service on `127.0.0.1:8001`. On the owner machine, run `node infra/dev/webhook-relay.mjs` and point a temporary HTTPS tunnel at **only** `http://127.0.0.1:8787`. Never point the tunnel at port 3000 or 8001. The relay accepts only the exact signed webhook POST path; unrelated routes return 404, and the BFF and service retain HMAC and grant validation. Do not expose the worker. A temporary [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) is one option: `cloudflared tunnel --url http://127.0.0.1:8787`. A GitHub delivery cannot interact with an email/PIN gate; let HMAC protect this narrow endpoint. Use the printed HTTPS hostname plus `/api/github/webhook`. Stop the tunnel and disable/reset the App webhook after the test. This is a development path, not production ingress.
+
+### Hosted alternative (no local RAM requirement)
+
+For owner-operated remote acceptance, use the separate [hosted setup runbook](phase3-hosted-setup.md), which packages Next.js plus the private intake-only FastAPI in one container, requires fresh owner credentials, and explicitly prevents hosted execution.
