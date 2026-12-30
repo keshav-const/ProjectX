@@ -106,3 +106,7 @@ The API does not invoke a subprocess or accept user-generated source. A job comp
 ### Phase 3 credential and data lifecycle hardening
 
 Public webhook ingress and authenticated browser job operations are separate routes. The ingress checks a raw-byte signature and forwards only the fixed internal webhook endpoint; both layers verify signatures. The browser session no longer serializes the OAuth provider credential; existing review APIs resolve it server-side from the encrypted cookie and require matched identity. The GitHub App private key lives only in operator acquisition, with single-repository token verification and post-acquisition revocation. Installation tombstones hide previous source metadata and block further indexing. Offline retention removes eligible old or revoked references without deleting live job evidence. The synthetic-session test harness creates real Auth.js JWEs out of process; no in-app test login is introduced. See [live setup](phase3-live-setup.md) for the distinct external integration gates.
+
+### Production persistence direction
+
+See [persistence roadmap](persistence-roadmap.md): keep existing MongoDB user/review persistence and private SQLite during live acceptance, then validate a provider-neutral PostgreSQL schema for distributed investigation state. RDS PostgreSQL is a managed deployment option, not the database engine decision.
