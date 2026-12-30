@@ -569,3 +569,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Verbose HTTP/debug logging or full stack traces can expose secrets or private source. Hiding the stage entirely slows diagnosis. This structured, fail-closed status is a narrow compromise; checks and permissions are unchanged.
 
 **Validation:** Focused tests verify sanitized diagnostics (including numeric HTTP denial), no progress reported for failed stages, and the existing registration/acquisition tests. Live acceptance must still be observed on the owner-enabled workflow.
+
+## ADR-049 — Preserve latest-wins CI and explicit external acceptance gates
+
+**Decision:** Keep the existing `cancel-in-progress: true` concurrency policy for dedicated runsc and Chromium checks. Treat cancellation, skipped opt-in jobs, actual test failure and success as different outcomes. Record exact final-code runs in the [validation checkpoint](docs/phase3-validation.md); do not weaken the credential gate to force a green check.
+
+**Why:** Small, frequent commits are intentional. Rebuilding the browser and sandbox image for every superseded commit consumes runner resources and delays useful feedback. Five historical cancellations, two opt-in skips and the already-fixed fixture selector failure explain the reported red checks. The new run's live App job also skipped before accessing credentials, so it is not a private-key failure nor proof of live integration.
+
+**Alternatives:** Queue every historical run (longer feedback and repeated cost), disable CI (no evidence), remove opt-in (unsafe access to credentials), or rerun obsolete commits to alter appearance (misleading). None improve the acceptance of the current code. Keep fast local regression checks and let the latest matching code run to completion; consult the individual workflow conclusions rather than the aggregate icon.
+
+**Validation:** [Runsc 52735900717](https://github.com/keshav-const/ProjectX/actions/runs/52735900717) and [Chromium 52735900667](https://github.com/keshav-const/ProjectX/actions/runs/52735900667) both passed on `e2b5979`. Local Python discovery: 86 passed, 12 dedicated live tests skipped; Node 22 passed and typecheck passed. [Live App 52735900706](https://github.com/keshav-const/ProjectX/actions/runs/52735900706) skipped; confirm the explicit repository variable before trying again. Hosted webhook and OAuth remain external acceptance gates. No merge, deployment or Phase 4 execution.

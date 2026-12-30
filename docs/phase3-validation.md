@@ -100,3 +100,37 @@ The following changes extend the controlled prototype; the prior checkpoint rema
 The OAuth leak identified in the earlier checkpoint is fixed. Retention has been implemented and tested with temporary state only; no user data was purged. Production distributed scheduling, operational backup/restore, TLS/hosting, observability, credential rotation and independent isolation review remain open. No deployment or merge performed.
 
 The real App acceptance CLI is ready. A browser attempt to reach GitHub developer settings reached GitHub sign-in, not an authenticated developer settings page. The repository connector does not provide project-owned App secrets. No App registration, installation, OAuth consent or live webhook delivery has been performed; the owner must provision the App and credentials securely (and a hosted HTTPS endpoint for webhook delivery). No Phase 4 automation has been enabled.
+
+## Owner setup and CI audit — 2026-12-30
+
+The owner reports that a dedicated App has been installed, the key and IDs configured, and the environment restricted. The credential contents and repository variable settings were not inspected. The new code commit [`e2b5979`](https://github.com/keshav-const/ProjectX/commit/e2b5979f4a4fd1cbc1f87abb4d6d2f846f370100) adds non-sensitive stage diagnostics (ADR-048).
+
+### Historical checks from the reported commit list
+
+| Commit | Observed Actions conclusions |
+| --- | --- |
+| `afbe51b` | Chromium cancelled |
+| `3fbb5fa` | runsc and Chromium cancelled; live App skipped |
+| `6c1de51` | runsc passed; Chromium cancelled |
+| `f16cfa4` | Chromium cancelled |
+| `89b12b7` | runsc passed; Chromium failed locating fixture selector; live App skipped |
+| `38f82e4` | Chromium passed after selector fix |
+| `0d594fe` | Documentation only; no workflow triggered |
+
+Five cancellations reflect the latest-wins concurrency policy, not five failed test assertions. Two skipped live jobs did not attempt authentication. The genuine Chromium failure was corrected and verified. The previous runs remain historical evidence; no history was rewritten and no old checks were rerun to change their color.
+
+### Fresh acceptance checks on e2b5979
+
+| Check | Observed conclusion |
+| --- | --- |
+| Investigator unit discovery | 67 tests, 56 passed, 11 opt-in live tests skipped locally |
+| Service unit discovery | 31 tests, 30 passed, one opt-in live test skipped locally (includes eight focused App tests) |
+| Node unit tests | 22 passed |
+| TypeScript typecheck | Passed |
+| [Dedicated runsc validation 52735900717](https://github.com/keshav-const/ProjectX/actions/runs/52735900717) | Passed: 11 actual probes (17.187 s), isolated queued Python and TypeScript integration (6.500 s), empty final container inventory. Candidate image `sha256:fc014a2e4fa5eeee29938d80ebfd85bf086978fe445ababe740c4cc2a8e9269c`. |
+| [Authenticated Chromium 52735900667](https://github.com/keshav-const/ProjectX/actions/runs/52735900667) | Passed: production build, both fixture reports and evidence, owner isolation and indexed context, authenticated HTTP boundaries. Seeded sessions, not real interactive OAuth. |
+| [Live App 52735900706](https://github.com/keshav-const/ProjectX/actions/runs/52735900706) | Skipped before any step. Same repository and branch checks passed in the other jobs; verify the repository-level `PROJECTX_PHASE3_LIVE_ENABLED` variable equals lowercase `true`. Credential and installation checks have not run. |
+
+The user must verify the opt-in in [repository Actions variables](https://github.com/keshav-const/ProjectX/settings/variables/actions), not the environment's variables or secrets. Retry via the documented local CLI or a subsequent eligible, meaningful branch push once corrected. Do not remove the explicit opt-in or branch/environment restriction to bypass the skip.
+
+Phase 3 remains **operationally incomplete**. Real read-only App acquisition, actual GitHub HTTPS event delivery with authenticated inbox persistence, real interactive OAuth with MongoDB, and deployment/security review are not yet verified. The Phase 4 plan remains documented; no automatic witness planning or execution has been enabled.
