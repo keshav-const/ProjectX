@@ -1,0 +1,29 @@
+# Development acceptance image only. No execution worker, App PEM or LLM key.
+FROM node:24-bookworm-slim AS web
+WORKDIR /build
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN PROJECTX_STANDALONE_BUILD=1 npm run build \
+ && cp -r public .next/standalone/public \
+ && cp -r .next/static .next/standalone/.next/static
+
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+RUN apt-get update -qq && apt-get install -y --no-install-recommends gosu ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -g 10001 projectx \
+ && useradd -m -u 10001 -g 10001 projectx \
+ && mkdir -p /var/lib/projectx
+COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY requirements-service.txt ./
+RUN pip install --no-cache-dir -r requirements-service.txt
+COPY --from=web --chown=projectx:projectx /build/.next/standalone/ /app/
+COPY --chown=projectx:projectx investigator /app/investigator
+COPY --chown=projectx:projectx investigation_service /app/investigation_service
+COPY --chown=projectx:projectx infra/dev/hosted-acceptance.mjs /app/infra/dev/hosted-acceptance.mjs
+COPY infra/dev/hosted-entrypoint.sh /usr/local/bin/projectx-entrypoint
+RUN chmod 0755 /usr/local/bin/projectx-entrypoint
+EXPOSE 10000
+ENTRYPOINT ["/usr/local/bin/projectx-entrypoint"]

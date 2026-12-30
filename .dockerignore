@@ -1,0 +1,16 @@
+.git
+.github
+.next
+node_modules
+.venv
+.projectx
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/__pycache__
+**/*.pyc
+*.tsbuildinfo
+coverage

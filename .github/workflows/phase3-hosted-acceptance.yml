@@ -1,0 +1,83 @@
+name: Phase 3 hosted acceptance image
+on:
+  push:
+    branches: [projectx-v2]
+    paths:
+      - ".github/workflows/phase3-hosted-acceptance.yml"
+      - "Dockerfile.acceptance"
+      - ".dockerignore"
+      - "infra/dev/hosted-*"
+      - "tests/hosted-config.test.mjs"
+      - "next.config.ts"
+      - "auth.ts"
+      - "app/**"
+      - "lib/**"
+      - "investigation_service/**"
+      - "requirements-service.txt"
+      - "package*.json"
+permissions: {}
+concurrency:
+  group: phase3-hosted-acceptance
+  cancel-in-progress: true
+jobs:
+  disposable-container:
+    if: github.repository == 'keshav-const/ProjectX' && github.ref == 'refs/heads/projectx-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact public commit without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build owner-only intake image
+        run: docker build -f Dockerfile.acceptance -t projectx-acceptance:test .
+      - name: Run disposable acceptance container with synthetic values
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name projectx-acceptance-test --memory 1g --cpus 1 \
+            -p 127.0.0.1:18080:10000 \
+            -e PORT=10000 -e AUTH_URL=https://projectx-acceptance.invalid \
+            -e AUTH_SECRET=synthetic-auth-secret-for-test-only-0000 \
+            -e PROJECTX_SERVICE_SECRET=synthetic-service-secret-test-only-0000 \
+            -e PROJECTX_GITHUB_WEBHOOK_SECRET=synthetic-webhook-secret-test-only-0000 \
+            -e AUTH_GITHUB_ID=synthetic-client -e AUTH_GITHUB_SECRET=synthetic-secret \
+            -e MONGO_URI=mongodb+srv://fake:fake@projectx-acceptance.invalid/projectx_phase3_dev \
+            -e PROJECTX_ACCEPTANCE_OWNER_GITHUB_ID=101 \
+            -e 'PROJECTX_GITHUB_GRANTS=[{"installation_id":199373975,"repository_id":1261334991,"repository":"keshav-const/ProjectX","owner":"aaaaaaaaaaaaaaaaaaaaaaaa"}]' \
+            projectx-acceptance:test
+          python3 - <<'PY'
+          import hashlib,hmac,json,time,urllib.request,urllib.error
+          root="http://127.0.0.1:18080"
+          def call(path,body=None,headers=None):
+              req=urllib.request.Request(root+path,data=body,headers=headers or {})
+              try:
+                  with urllib.request.urlopen(req,timeout=5) as res:return res.status,res.read()
+              except urllib.error.HTTPError as exc:return exc.code,exc.read()
+          deadline=time.monotonic()+80
+          while time.monotonic()<deadline:
+              try:
+                  if call("/investigations")[0]==200:break
+              except OSError:pass
+              time.sleep(0.5)
+          else:raise AssertionError("Hosted container not ready")
+          assert call("/api/acceptance/identity")[0]==401
+          assert call("/api/investigation-jobs")[0]==401
+          body=json.dumps({"action":"opened","installation":{"id":199373975},"repository":{"id":1261334991,"full_name":"keshav-const/ProjectX"},"issue":{"number":1,"title":"Synthetic acceptance fixture"}}).encode()
+          headers={"Content-Type":"application/json","X-GitHub-Event":"issues","X-GitHub-Delivery":"ci-synthetic","X-Hub-Signature-256":"sha256="+("0"*64)}
+          assert call("/api/github/webhook",body,headers)[0]==403
+          headers["X-Hub-Signature-256"]="sha256="+hmac.new(b"synthetic-webhook-secret-test-only-0000",body,hashlib.sha256).hexdigest()
+          status,payload=call("/api/github/webhook",body,headers)
+          assert status==202 and json.loads(payload)=={"detail":"Delivery received."}
+          assert call("/api/github/webhook",body,headers)[0]==202
+          print("Production image served the app, refused unauthenticated access, accepted and deduplicated signed synthetic delivery")
+          PY
+          docker exec projectx-acceptance-test python -c 'import socket,sqlite3; c=sqlite3.connect("file:/var/lib/projectx/phase3/jobs.db?mode=ro",uri=True); assert c.execute("SELECT count(*) FROM github_inbox").fetchone()[0]==1; assert c.execute("SELECT count(*) FROM jobs").fetchone()[0]==0; s=socket.socket(); s.settimeout(2); assert s.connect_ex((socket.gethostbyname(socket.gethostname()),8001))!=0; print("Persisted one inbox item, no jobs, internal API not bound to container network")'
+      - name: Clean up disposable container
+        if: always()
+        run: docker rm -f projectx-acceptance-test || true
