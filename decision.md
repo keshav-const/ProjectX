@@ -579,3 +579,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Queue every historical run (longer feedback and repeated cost), disable CI (no evidence), remove opt-in (unsafe access to credentials), or rerun obsolete commits to alter appearance (misleading). None improve the acceptance of the current code. Keep fast local regression checks and let the latest matching code run to completion; consult the individual workflow conclusions rather than the aggregate icon.
 
 **Validation:** [Runsc 52735900717](https://github.com/keshav-const/ProjectX/actions/runs/52735900717) and [Chromium 52735900667](https://github.com/keshav-const/ProjectX/actions/runs/52735900667) both passed on `e2b5979`. Local Python discovery: 86 passed, 12 dedicated live tests skipped; Node 22 passed and typecheck passed. [Live App 52735900706](https://github.com/keshav-const/ProjectX/actions/runs/52735900706) skipped; confirm the explicit repository variable before trying again. Hosted webhook and OAuth remain external acceptance gates. No merge, deployment or Phase 4 execution.
+
+## ADR-050 — Fail fast on incomplete owner-owned App inputs
+
+**Decision:** Keep the repository-level opt-in, branch check, environment restriction and final-step-only secret injection. Validate the two numeric App/installation IDs before dependency installation, and label a missing PEM by its expected secret name at the final verification step. No configured value is printed.
+
+**Why:** The owner enabled the repository variable and the rerun of workflow 52735900706 reached the runner successfully. Dependency installation passed, but the final step reported missing configuration. The owner's settings screenshot showed the installation ID and opt-in; the App ID was not listed. Checking non-secret IDs early avoids wasting runner time, and distinct missing-input errors remove ambiguity without disclosing credentials.
+
+**Alternatives:** Keep the generic failure (hard to diagnose), expose environment values (unnecessary and potentially unsafe), or remove the opt-in (violates explicit owner approval). The new preflight preserves the existing security boundary. GitHub's string comparisons are case-insensitive; uppercase TRUE satisfied the existing opt-in, so no gate rewrite is necessary.
+
+**Validation:** Rerun attempt 2, job 163240812636, failed before actual GitHub authentication. Local Bash syntax checks and two Node regression tests cover missing/invalid IDs, successful numeric IDs, and absent PEM without loading any real credentials. The next eligible run validates the owner's configuration; actual acquisition remains unverified until it passes.

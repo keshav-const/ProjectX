@@ -36,7 +36,7 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Server-only OAuth credential retrieval, authenticated production-build HTTP integration with real encrypted synthetic Auth.js sessions, offline (dry-run-first) reference-safe source retention and owner-scoped UI state.
 - [x] Actual production-build Chromium authenticated seeded-session acceptance (both fixtures, evidence, owner isolation, indexed context and revocation refresh).
 - [x] Owner-provisioned live App validation CLI, optional environment-protected Actions gate and secure configuration runbook.
-- [ ] Real read-only GitHub App source acquisition with owner-provisioned credentials. Owner reports setup complete; the latest Actions job skipped before credential checks. Verify the explicit repository opt-in and rerun.
+- [ ] Real read-only GitHub App source acquisition with owner-provisioned credentials. Owner opt-in now confirmed; the rerun reached the runner but failed configuration before authentication. Verify both numeric IDs and the PEM in the designated environment and rerun.
 - [ ] Real HTTPS GitHub webhook delivery and authenticated inbox persistence.
 - [ ] Real interactive GitHub OAuth consent, callback, MongoDB user upsert and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.

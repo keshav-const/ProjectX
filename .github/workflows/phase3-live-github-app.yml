@@ -24,6 +24,21 @@ jobs:
           git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Validate owner-provisioned identifiers before dependencies
+        env:
+          PROJECTX_GITHUB_APP_ID: ${{ vars.PROJECTX_GITHUB_APP_ID }}
+          PROJECTX_INSTALLATION_ID: ${{ vars.PROJECTX_INSTALLATION_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in PROJECTX_GITHUB_APP_ID PROJECTX_INSTALLATION_ID; do
+            if [[ ! "${!name}" =~ ^[0-9]+$ ]]; then
+              echo "::error::Set $name to its numeric ID in the phase3-live-app environment variables"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -46,8 +61,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$PROJECTX_APP_PEM" || -z "$PROJECTX_GITHUB_APP_ID" || -z "$PROJECTX_INSTALLATION_ID" ]]; then
-            echo "Missing owner-provisioned GitHub App configuration"; exit 1
+          if [[ -z "$PROJECTX_APP_PEM" ]]; then
+            echo "::error::Set PROJECTX_GITHUB_APP_PEM in the phase3-live-app environment secrets"; exit 1
+          fi
+          if [[ ! "$PROJECTX_GITHUB_APP_ID" =~ ^[0-9]+$ || ! "$PROJECTX_INSTALLATION_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub App or installation ID unavailable or invalid"; exit 1
           fi
           umask 077
           key="$(mktemp)"
