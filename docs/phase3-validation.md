@@ -142,3 +142,19 @@ The owner added the repository-level opt-in. [Attempt 2 of run 52735900706](http
 ### App ID corrected and real App authentication verified
 
 The owner moved the App ID into the correct environment variable context. [Run 52743557357, attempt 1](https://github.com/keshav-const/ProjectX/actions/runs/52743557357/attempts/1) confirmed the missing numeric App ID preflight; [attempt 2](https://github.com/keshav-const/ProjectX/actions/runs/52743557357/attempts/2) (job 163244072065) passed the preflight, actual PEM signing, GitHub App registration, selected installation identity and exact read-only permissions. It failed at scoped pinned acquisition and token revocation before completing the index. The likely cause is the legacy installation token character validator, incompatible with GitHub's stateless token rollout. ADR-051 adds bounded opaque bearer handling and policy-coded diagnostics, verified with ten focused unit tests. A live acquisition and revocation pass is still required.
+
+### Real GitHub App static acquisition accepted
+
+[Live run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) (job 163246143713) passed all actual owner-provisioned source gates on `a80a84bd772a672fc21a8d06ed785b0fe6203f72`:
+
+- The private key signed the App JWT; the real GitHub API confirmed the App and matching selected installation with the exact read-only permissions.
+- The minted installation credential was restricted to the approved repository and contents/metadata read; independent repository-list and repository-identity checks passed.
+- The immutable commit/tree and selected blob SHA-1 identities were verified, then GitHub acknowledged installation token revocation.
+- The syntax index contained 80 selected files and 360 symbols, with context search returning a result. 40 supported files were skipped by the selection budget. No repository code was executed.
+- `installation_scope_verified=true`, `installation_token_revoked=true`, `webhook_delivery_verified=false`.
+
+This is live external GitHub API evidence, not a simulated response. It proves the stateless-token compatibility change in the actual integration, but does not establish the exact token contents of the failed prior run; no token value or source was logged. The one-repository read-only scope and permission requirements remain unchanged.
+
+The [fresh runsc validation 52744626150](https://github.com/keshav-const/ProjectX/actions/runs/52744626150) on the same commit passed all 11 dedicated probes (14.704 s) and the isolated queued two-runtime integration (5.727 s). Final labeled container inventory was empty. Candidate image: `sha256:5ebb1897fdc8472ef0c5705a36df505e9c7fdb3f4fd0661d704916e0cb48400f`. Local investigation-service discovery passed 32 tests with one intentional live skip. [Authenticated Chromium run 52744626139](https://github.com/keshav-const/ProjectX/actions/runs/52744626139) also passed the production build, authenticated HTTP boundaries, both fixture evidence reports, owner isolation and static context with synthetic sessions. All three latest CI workflows passed on the same code commit.
+
+**Remaining acceptance:** real HTTPS webhook delivery plus authenticated inbox persistence, real interactive OAuth callback and MongoDB upsert, and production deployment/security approval. The source-only acceptance is complete, not the full hosted Phase 3. Keep Phase 4 witness execution disabled until appropriate review.

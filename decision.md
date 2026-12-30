@@ -599,3 +599,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Pin a deprecated compatibility header (no longer supported after November 2026); decode and trust token claims (not a substitute for API scope verification); accept arbitrary header bytes (injection risk); ask the owner to regenerate a functioning PEM (does not address token handling). The selected behavior is backward compatible with old tokens and bounded for future provider changes.
 
 **Validation:** Ten focused GitHub source/live-gate unit tests passed, including a synthetic stateless token with periods, repository scope enforcement and token revocation, malformed/oversized token rejection before transmission, and fixed policy-only diagnostics. The original live run did not confirm acquisition or revocation; the next actual run must prove both. Webhook delivery and interactive OAuth remain separate acceptance gates.
+
+## ADR-052 — Accept verified live static source acquisition separately from hosted integration
+
+**Decision:** Mark real GitHub App source acquisition accepted after the observed successful workflow on the exact published commit. Keep actual webhook and interactive OAuth as separate open gates. This validates a bounded read-only source acquisition, not arbitrary repository execution or a hosted service.
+
+**Why:** The owner correctly configured the IDs and key. The live API confirmed the App and installation, scoped the credential narrowly, verified immutable Git objects, revoked the token and indexed the selected files. Unlike prior mock tests, this is independent external evidence. The stateless token compatibility fix passes with existing controls intact.
+
+**Alternatives:** Mark the whole phase complete from a source-only pass (would overstate actual hosted integration); continue treating successful static acquisition as unverified (would discard useful evidence). Track each measurable gate separately.
+
+**Validation:** [Run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) passed at `a80a84bd772a672fc21a8d06ed785b0fe6203f72` with 80 selected files, 40 skipped supported files, 360 indexed symbols, successful context search, verified installation scope and token revocation. The optional webhook result is explicitly false; real interactive login and database persistence were not tested by this check. [Runsc 52744626150](https://github.com/keshav-const/ProjectX/actions/runs/52744626150) passed on the same code. [Authenticated Chromium 52744626139](https://github.com/keshav-const/ProjectX/actions/runs/52744626139) also passed with synthetic authenticated sessions. See the [acceptance checkpoint](docs/phase3-validation.md).

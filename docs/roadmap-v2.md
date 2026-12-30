@@ -23,7 +23,7 @@ See [execution security and incremental delivery](execution-security.md) for dep
 
 Phase 2 implementation is available on the feature branch. Dedicated synthetic live validation has demonstrated specific controls. Security acceptance remains blocked on independent review, release provenance and hosted-use gates. See the [validation checkpoint](phase2-validation.md) for actual test results, published milestones and remaining debt.
 
-## Milestone 3 — Investigation service and repository intelligence (local/CI acceptance passed; live owner gate pending)
+## Milestone 3 — Investigation service and repository intelligence (live static acquisition accepted; hosted acceptance pending)
 
 - [x] Internal authenticated FastAPI job API and Next.js BFF; strict fixture-only contracts.
 - [x] Single-host transactional SQLite queue, owner-scoped job state, cancellation, retries, fencing, events and recovery.
@@ -36,7 +36,7 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Server-only OAuth credential retrieval, authenticated production-build HTTP integration with real encrypted synthetic Auth.js sessions, offline (dry-run-first) reference-safe source retention and owner-scoped UI state.
 - [x] Actual production-build Chromium authenticated seeded-session acceptance (both fixtures, evidence, owner isolation, indexed context and revocation refresh).
 - [x] Owner-provisioned live App validation CLI, optional environment-protected Actions gate and secure configuration runbook.
-- [ ] Real read-only GitHub App source acquisition with owner-provisioned credentials. Owner opt-in, numeric IDs, actual PEM signing, App registration and selected read-only installation confirmed. Pinned acquisition is pending real verification of the opaque stateless-token compatibility fix.
+- [x] Real read-only GitHub App source acquisition with owner-provisioned credentials. [Live run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) verified actual App/installation permissions, pinned Git objects, scope, revocation and static index/search (80 files, 360 symbols).
 - [ ] Real HTTPS GitHub webhook delivery and authenticated inbox persistence.
 - [ ] Real interactive GitHub OAuth consent, callback, MongoDB user upsert and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
