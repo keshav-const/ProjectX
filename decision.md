@@ -559,3 +559,13 @@ The observed results, commit sequence, existing lint debt and remaining security
 **Alternatives:** Wait until all real external credentials are available before testing any application functionality, or mark the external integration successful from mocks; both obscure useful evidence and outstanding work. Publish the verified narrow slice and an exact owner-controlled setup procedure, without merging or enabling autonomous execution.
 
 **Validation:** [Chromium workflow 52590883451](https://github.com/keshav-const/ProjectX/actions/runs/52590883451) passed both fixture submissions and evidence display, cross-owner boundaries, static context, revocation refresh and authenticated HTTP checks. Dedicated [runsc workflow 52590184014](https://github.com/keshav-const/ProjectX/actions/runs/52590184014) passed all 11 probes and both isolated queued runtime fixtures. [Live App workflow 52590183856](https://github.com/keshav-const/ProjectX/actions/runs/52590183856) was skipped; no external integration claim. [Setup](docs/phase3-live-setup.md) and [validation](docs/phase3-validation.md) capture remaining gates.
+
+## ADR-048 — Safe live acceptance stage diagnostics
+
+**Decision:** Report fixed, non-sensitive milestones in the operator-owned live GitHub App check (key/configuration, app/installation, scoped acquisition with token revocation, static index/search, optional hosted delivery). On failure report only the fixed stage and optional numeric GitHub HTTP status. Validate that the PEM can actually sign a JWT before requesting GitHub. Never print exception text from external responses, headers, key material, repository source or request URLs.
+
+**Why:** After the owner provisions credentials, a generic failure message does not distinguish a missing/invalid key from a GitHub registration denial, repository scope rejection, or parser failure. Clear stage boundaries make the first real acceptance run actionable without compromising credentials.
+
+**Alternatives:** Verbose HTTP/debug logging or full stack traces can expose secrets or private source. Hiding the stage entirely slows diagnosis. This structured, fail-closed status is a narrow compromise; checks and permissions are unchanged.
+
+**Validation:** Focused tests verify sanitized diagnostics (including numeric HTTP denial), no progress reported for failed stages, and the existing registration/acquisition tests. Live acceptance must still be observed on the owner-enabled workflow.

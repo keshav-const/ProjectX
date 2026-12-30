@@ -55,6 +55,13 @@ def read_private_key(path:Path):
     if not key or len(key)>65536:raise ValueError("Invalid GitHub App key file size")
     return key
 
+class GitHubApiError(ValueError):
+    """An HTTP failure with a non-sensitive numeric status only."""
+    def __init__(self,status,message="GitHub request failed"):
+        self.status=status
+        super().__init__(message)
+
+
 class GitHubSource:
     def __init__(self,client:httpx.Client, app_id:str,private_key:bytes):
         self.client=client;self.app_id=app_id;self.private_key=private_key
@@ -64,7 +71,7 @@ class GitHubSource:
         if not path.startswith("/") or path.startswith("//"):raise ValueError("Invalid GitHub API path")
         headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
         with self.client.stream(method,"https://api.github.com"+path,headers=headers,json=body,follow_redirects=False) as response:
-            if not 200<=response.status_code<300:raise ValueError("GitHub request failed")
+            if not 200<=response.status_code<300:raise GitHubApiError(response.status_code)
             data=bytearray()
             for chunk in response.iter_bytes(chunk_size=65536):
                 if len(data)+len(chunk)>limit:raise ValueError("GitHub response exceeds budget")
@@ -79,7 +86,7 @@ class GitHubSource:
                                              "Accept":"application/vnd.github+json",
                                              "X-GitHub-Api-Version":"2022-11-28"},
                                     follow_redirects=False)
-        if response.status_code!=204:raise ValueError("Installation credential revocation failed")
+        if response.status_code!=204:raise GitHubApiError(response.status_code,"Installation credential revocation failed")
 
     @contextmanager
     def _token(self,grant):

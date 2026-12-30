@@ -5,13 +5,31 @@ approved installation/repository identity. Never log credentials or source.
 """
 import argparse
 import os
+import sys
 from pathlib import Path
 import httpx
+import jwt
 from .github_intake import Grant
-from .github_source import GitHubSource,app_assertion,read_private_key
+from .github_source import GitHubApiError,GitHubSource,app_assertion,read_private_key
 from .repo_index import build_index,search_index
 
 REQUIRED={"contents","issues","pull_requests","metadata"}
+
+class LiveCheckFailure(ValueError):
+    """Only fixed stage labels and numeric HTTP status are safe to report."""
+    def __init__(self,stage,status=None):
+        super().__init__(f"Live check failed at {stage}" +
+                         (f" (GitHub HTTP {status})" if status is not None else ""))
+
+
+def checked(stage,operation,report):
+    try:
+        result=operation()
+    except (ValueError,KeyError,OSError,httpx.HTTPError,jwt.PyJWTError,TypeError,AttributeError) as exc:
+        raise LiveCheckFailure(stage,exc.status if isinstance(exc,GitHubApiError) else None) from None
+    report(f"Live GitHub App stage passed: {stage}")
+    return result
+
 
 def verify_registration(source:GitHubSource,grant:Grant,*,require_events=False):
     assertion=app_assertion(source.app_id,source.private_key)
@@ -57,21 +75,23 @@ def verify_delivery(source,grant,delivery_id,webhook_url):
         raise ValueError("GitHub delivery acknowledgement did not match ProjectX")
     return delivery_id
 
-def run(source,grant,commit,delivery_id=None,webhook_url=None):
-    verify_registration(source,grant,require_events=delivery_id is not None)
-    snapshot=source.acquire(grant,commit)
-    if not snapshot.files:raise ValueError("Approved commit has no supported files")
-    index=build_index(snapshot)
-    symbols=[s["name"] for f in index["files"] for s in f["symbols"]]
-    if not symbols or not search_index(index,symbols[0][:120]):
-        raise ValueError("Live static index returned no searchable symbol")
+def run(source,grant,commit,delivery_id=None,webhook_url=None,*,report=lambda _:None):
+    checked("app registration and installation",lambda:verify_registration(source,grant,require_events=delivery_id is not None),report)
+    snapshot=checked("scoped pinned acquisition and token revocation",lambda:source.acquire(grant,commit),report)
+    def index_check():
+        if not snapshot.files:raise ValueError("Approved commit has no supported files")
+        index=build_index(snapshot)
+        symbols=[s["name"] for f in index["files"] for s in f["symbols"]]
+        if not symbols or not search_index(index,symbols[0][:120]):
+            raise ValueError("Live static index returned no searchable symbol")
+        return symbols
+    symbols=checked("static index and context search",index_check,report)
     result={"commit":snapshot.commit,"selected_files":len(snapshot.files),
             "skipped_supported_files":snapshot.skipped,"symbols":len(symbols),
             "installation_scope_verified":True,"installation_token_revoked":True,
             "webhook_delivery_verified":False}
     if delivery_id is not None:
-        if not webhook_url:raise ValueError("Webhook URL required with delivery ID")
-        verify_delivery(source,grant,delivery_id,webhook_url)
+        checked("hosted webhook delivery",lambda:verify_delivery(source,grant,delivery_id,webhook_url),report)
         result["webhook_delivery_verified"]=True
     return result
 
@@ -86,14 +106,20 @@ def main():
     args=parser.parse_args()
     if args.delivery_id is not None and args.delivery_id<=0:parser.error("Positive delivery ID required")
     import json
-    try:
+    def report(message):
+        print(message,file=sys.stderr,flush=True)
+    def config():
         grant=Grant(args.installation_id,args.repository_id,args.repository,"live-static-smoke")
         key=read_private_key(Path(os.environ["PROJECTX_GITHUB_APP_PRIVATE_KEY"]))
+        app_id=os.environ["PROJECTX_GITHUB_APP_ID"]
+        app_assertion(app_id,key)
+        return grant,key,app_id
+    try:
+        grant,key,app_id=checked("local key and configuration",config,report)
         with httpx.Client(timeout=10,follow_redirects=False,trust_env=False) as client:
-            result=run(GitHubSource(client,os.environ["PROJECTX_GITHUB_APP_ID"],key),grant,args.commit,args.delivery_id,args.webhook_url)
-    except (ValueError,KeyError,OSError,httpx.HTTPError,TypeError,AttributeError):
-        # Never print HTTP response bodies, tokens, key paths, fetched source or stack locals.
-        parser.exit(1,"Live GitHub App check failed. Review registration, installation, credential scope, commit and delivery configuration.\n")
+            result=run(GitHubSource(client,app_id,key),grant,args.commit,args.delivery_id,args.webhook_url,report=report)
+    except LiveCheckFailure as exc:
+        parser.exit(1,str(exc)+"\n")
     print(json.dumps(result,sort_keys=True))
 
 if __name__=="__main__":main()

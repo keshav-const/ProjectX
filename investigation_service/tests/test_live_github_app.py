@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch,Mock
 from investigation_service.github_intake import Grant
-from investigation_service.live_github_app import verify_registration,verify_delivery
+from investigation_service.live_github_app import verify_registration,verify_delivery,checked,LiveCheckFailure
+from investigation_service.github_source import GitHubApiError
 
 class LiveGateTests(unittest.TestCase):
     def setUp(self):
@@ -37,3 +38,19 @@ class LiveGateTests(unittest.TestCase):
         self.source._request.side_effect=[config,{**delivery,"response":{"payload":"wrong"}}]
         with self.assertRaises(ValueError):verify_delivery(self.source,self.grant,51,url)
         with self.assertRaises(ValueError):verify_delivery(self.source,self.grant,51,"http://example.test/api/github/webhook")
+
+
+    def test_safe_stage_diagnostics(self):
+        report=Mock()
+        self.assertEqual(checked("stage",lambda:42,report),42)
+        report.assert_called_once_with("Live GitHub App stage passed: stage")
+        report.reset_mock()
+        for error,expected in [(ValueError("sensitive credential"),"Live check failed at stage"),
+                               (GitHubApiError(403),"Live check failed at stage (GitHub HTTP 403)")]:
+            with self.subTest(error=type(error).__name__):
+                def denied():raise error
+                with self.assertRaises(LiveCheckFailure) as failure:
+                    checked("stage",denied,report)
+                self.assertEqual(str(failure.exception),expected)
+                self.assertNotIn("sensitive credential",str(failure.exception))
+                report.assert_not_called()

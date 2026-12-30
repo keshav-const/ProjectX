@@ -55,3 +55,7 @@ Record the observed commit, workflow and delivery IDs, statuses and exact limita
 ## Security and scope
 
 The automated Chromium test seeds real encrypted Auth.js sessions with synthetic resolved IDs. It does not replace interactive GitHub OAuth consent, callback, MongoDB upsert, live App registration or public ingress verification. The live App job checks the actual GitHub API; no external endpoint or credential is fabricated. Production distributed queues, private deployment, retention/backup, rate limits, attestation and independent isolation security acceptance remain separate.
+
+### Interpreting the live check
+
+The verifier reports fixed success stages for local key/configuration, App registration and installation, scoped pinned acquisition with credential revocation, and static index/context search. A failure identifies its stage and optionally a numeric GitHub HTTP status, never the credential or response body. A source-only pass explicitly keeps `webhook_delivery_verified` false until the separately provisioned HTTPS delivery gate runs.
