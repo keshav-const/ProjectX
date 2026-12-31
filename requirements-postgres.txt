@@ -1,0 +1,2 @@
+# Separate opt-in tooling; the current Mongo/SQLite application is unchanged.
+psycopg[binary]==3.3.11

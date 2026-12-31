@@ -1,0 +1,54 @@
+name: PostgreSQL persistence validation
+on:
+  push:
+    branches: [projectx-v2]
+    paths:
+      - "database/**"
+      - "requirements-postgres.txt"
+      - ".github/workflows/postgres-validation.yml"
+permissions: {}
+concurrency:
+  group: postgres-validation
+  cancel-in-progress: true
+jobs:
+  disposable-postgres:
+    if: github.repository == 'keshav-const/ProjectX' && github.ref == 'refs/heads/projectx-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["16", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: projectx_test
+          POSTGRES_PASSWORD: disposable-ci-only-test
+          POSTGRES_DB: projectx_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U projectx_test -d projectx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Fetch exact public code without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install isolated PostgreSQL driver
+        run: |
+          python3 -m venv /tmp/projectx-postgres-venv
+          /tmp/projectx-postgres-venv/bin/python -m pip install -r requirements-postgres.txt
+      - name: Test real engine and transactional migration behavior
+        env:
+          # The password belongs only to this disposable, runner-local DB.
+          PROJECTX_TEST_DATABASE_URL: postgresql://projectx_test:disposable-ci-only-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/projectx_test?sslmode=disable
+        run: /tmp/projectx-postgres-venv/bin/python -m unittest discover -s database/tests -v
