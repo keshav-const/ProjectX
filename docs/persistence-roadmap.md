@@ -34,20 +34,13 @@ The new investigation system has an explicitly relational structure: users own i
 
 A Postgres worker can claim one eligible job with a short transaction, record an attempt and lease/fencing token and append an event. Commit before doing expensive execution, then finish with a conditional match on the token; stale workers cannot overwrite the active attempt. `SKIP LOCKED` is appropriate for a queue claim, not for a consistent analytical read. Retries, cancellation, quotas, indexing and lease reclamation still require application logic. See [PostgreSQL locking](https://www.postgresql.org/docs/current/sql-select.html) and [JSONB](https://www.postgresql.org/docs/18/datatype-json.html).
 
-Illustrative target schema (not implemented):
+Initial SQL foundation (added as versioned migrations, **not the active application store**):
 
-```
-users(id UUID PK, github_id UNIQUE, legacy_mongo_id UNIQUE NULL)
-repositories(id UUID PK, github_repository_id UNIQUE, ...)
-installation_grants(id, owner_id FK, repository_id FK, installation_id, revoked_at, ...)
-webhook_deliveries(id, installation_grant_id FK, provider_delivery_id UNIQUE, body_digest UNIQUE, ...)
-jobs(id, owner_id FK, repository_id FK, idempotency_key, state, lease_until, claim_token, ...)
-job_attempts(id, job_id FK, attempt_number, ...)
-job_events(id, job_id FK, sequence, state, created_at, ...)
-artifacts(digest PK, storage_key, byte_count, schema_version, ...)
-job_evidence(job_id FK, attempt_id FK, digest FK, verdict, ...)
-hypotheses(id, job_id FK, revision_sha, validated_citations JSONB, proposal JSONB, ...)
-```
+- `0001`: users, canonical repositories, installation grants (identity and ownership).
+- `0002`: webhook deliveries, revocation tombstones, immutable artifact metadata and owner/pinned revision index references.
+- `0003`: fixture jobs, exact attempt/claim relations, leases and ordered job events.
+
+See [PostgreSQL development and deployment](postgresql-development.md) for the real-engine CI and operator instructions. Normalized hypothesis/witness tables, budget accounting, broader repository job requirements and production artifact storage are future changes, not a part of this initial fixture-only schema.
 
 Use owner-scoped service queries, possibly additional row-level policies after threat review. Foreign keys alone do not authorize access. Use explicit ownership/grant constraints, immutable object/digest identity, least-privilege DB roles, and transactional state transitions. JSONB is for bounded structured variable data, not a substitute for all normalized state. Large source and evidence stay in private object storage with SHA-256 references.
 
@@ -66,7 +59,7 @@ ADR-057 assumed a working legacy identity database and prioritized isolating liv
 | Task | Scope and acceptance |
 | --- | --- |
 | 1. Identity boundary (implemented) | OAuth callbacks and the proof route depend on `IdentityStore`; the current Mongo adapter continues to resolve the same ObjectId. Credential-free regression tests cover upsert racing and negative identity proof. The legacy reviewer and hosted supervisor still have Mongo-specific dependencies. |
-| 2. SQL schema and migrations | Versioned PostgreSQL migrations with unique immutable provider ID, stable app user ID, repository grants, installation revocations, deduplicated deliveries, jobs, attempts, events and digest references. Establish database and runtime roles separately; test migrations from empty and upgrade states against disposable real PostgreSQL in CI. |
+| 2. SQL schema and migrations (initial foundation implemented) | Three versioned SQL files, checksum ledger and real PostgreSQL 16/17 CI. Identity/grant and inbox/index migrations passed; fixture queue migration has its own real-engine gate. Establish restricted runtime roles and adapters in follow-up. |
 | 3. SQL identity adapter | Implement atomic `INSERT ... ON CONFLICT ... RETURNING` preserving the same owner ID across concurrent logins. Test with generated profiles, DB unavailable, wrong-owner pair and duplicate identity; retain Auth.js OAuth and token isolation. Agree on legacy ObjectId mapping and session invalidation before changing owner identity format. |
 | 4. SQL investigation storage | Reproduce SQLite semantics against real PostgreSQL: owner-scoped access, dedup, tombstones, hash collision handling, atomic transitions, claim/fencing/lease expiry, event order and cancellation. Test multiple independent DB connections and competing workers, stale completion, rollback and restart recovery. Never hold a database transaction during sandbox execution. |
 | 5. Reviewer compatibility and hosted profile | Inventory all legacy `users`, `repos` and `analyses` routes and queries. Port them to SQL/JSONB where practical or retain an explicitly separate legacy feature pending migration; do not silently make the reviewer unusable. Update hosted preflight, DB identity proof, grant owner validation, secrets, retention, and runbook together. Validate the production image without owner secrets. |
@@ -81,4 +74,4 @@ The disposable DB test environment may use generated CI-only credentials; no Atl
 - Test representative SQL workloads, indexes, connection limits, latency and contention; consider a separate job broker only when DB-backed scheduling is insufficient. PostgreSQL alone does not solve multi-host sandbox orchestration, quotas or security isolation.
 - Select managed hosting only when needed; RDS PostgreSQL is one option, not a prerequisite. No new paid service is authorized.
 
-**Current implementation:** MongoDB remains the only configured application identity/reviewer adapter; SQLite remains the investigation store. The first migration seam is implemented. PostgreSQL, fresh target provisioning, SQL queue semantics, actual OAuth and actual webhook acceptance are not yet implemented or verified. Until the new hosted profile is tested, the original Mongo-specific runbook is a compatibility path, not a directive to provision a temporary database.
+**Current implementation:** MongoDB remains the only configured application identity/reviewer adapter; SQLite remains the investigation store. The PostgreSQL identity, intake and fixture-queue schema foundation is implemented, with real-engine tests and a portable development runbook. The SQL runtime adapters, remote target provisioning, full queue semantics, actual OAuth and actual webhook acceptance are not yet implemented or verified. Until the new hosted profile is tested, the original Mongo-specific runbook is a compatibility path, not a directive to provision a temporary database.

@@ -38,7 +38,8 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Owner-provisioned live App validation CLI, optional environment-protected Actions gate and secure configuration runbook.
 - [x] Real read-only GitHub App source acquisition with owner-provisioned credentials. [Live run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) verified actual App/installation permissions, pinned Git objects, scope, revocation and static index/search (80 files, 360 symbols).
 - [x] Extract the OAuth identity store contract and test credential-free persistence failure/duplicate-race behavior.
-- [ ] PostgreSQL-first migration foundation for a fresh V2 environment (recommended; legacy-data decision pending). Disposable real PostgreSQL CI requires no owner credentials. See [persistence roadmap](persistence-roadmap.md).
+- [x] PostgreSQL-first schema foundation: versioned identity/grant, inbox/index and fixture-only job tables; disposable PostgreSQL 16/17 CI without owner credentials. Schema implementation does not indicate runtime migration. See [development guide](postgresql-development.md).
+- [ ] PostgreSQL adapters, least-privilege runtime roles, migration/cutover, and legacy-data decision. See [persistence roadmap](persistence-roadmap.md).
 - [ ] Real HTTPS GitHub webhook delivery and authenticated inbox persistence.
 - [ ] Real interactive GitHub OAuth consent, callback, persisted unique user identity in the selected database and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
