@@ -36,3 +36,9 @@ All tests use synthetic source; no GitHub/DB/model credentials. Dedicated Phase 
 - Explicit opt-in model adapter, budget/deadline and retry control; synthetic transport tests before any live provider use.
 - Review/approval manifest and deterministic evidence correlation; closed-loop trusted fixture demo only.
 - Live model validation and hosted persistence/execution only after the relevant operator/security gates.
+
+## Step 2 — Structured proposal and witness specification
+
+The model output is a strict Pydantic `phase4-plan-1` JSON object: context digest, at most three hypotheses or an explicit abstention, each with a short explanation, two to four citation IDs covering both revisions and a descriptive witness specification. Witness fields are runtime, existing fixed test selector, suspect target citation, scenario, and expected behavior on each side. It **cannot supply executable code, paths, shell commands, dependency installation, tool access or a verdict**. The local validator checks all bounds (including a 16 KiB raw output limit), rejects unknown/duplicate JSON keys, binds the response to the exact context digest, rejects invented/duplicate citations, requires both revision roles, checks target and runtime and validates the existing narrow test-selector contract. The backend—not the model—resolves citation IDs to original path/line/symbol/blob identity. Text may still be malicious or false, so a schema-valid plan is merely a proposal, never permission to execute.
+
+The provider schema is a conservative structural JSON Schema subset; full semantic and length validation runs locally even when structured output is supported. An explicit abstention is valid; no matching source or false grounding must not become a confirmed result.
