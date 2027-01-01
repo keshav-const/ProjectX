@@ -198,7 +198,6 @@ class RuntimeTests(unittest.TestCase):
         from pathlib import Path
         from psycopg.errors import InsufficientPrivilege
         from investigation_service.contracts import JobRequest
-        from investigation_service.postgres_jobs import PostgresJobs
         from investigation_service.postgres_intake import transaction
         from unittest.mock import patch
         from contextlib import contextmanager
@@ -254,3 +253,59 @@ class RuntimeTests(unittest.TestCase):
             role="jobs_api"
             self.assertEqual(queue.get(self.owner,job.id).status,"completed")
             self.assertEqual(len(queue.events(self.owner,job.id)),3)
+
+    def test_authenticated_review_is_bound_and_single_use(self):
+        from fastapi.testclient import TestClient
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from investigation_service.auth import issue
+        from investigation_service.api import create_app
+        from investigation_planner.reviews import create, consume
+        from unittest.mock import patch
+        secret=b"s"*40
+        owner={"Authorization":"Bearer "+issue(secret,self.owner)}
+        other={"Authorization":"Bearer "+issue(secret,self.other)}
+        with TemporaryDirectory() as tmp:
+            def client(limited=False):
+                return TestClient(create_app(Path(tmp),secret,postgres_dsn=self.dsn,intake_only=limited))
+            api=client()
+            review=create(self.dsn,self.owner,"payment-python")
+            path="/v1/fixture-reviews/"+review
+            self.assertEqual(api.get(path).status_code,401)
+            self.assertEqual(api.get(path,headers=other).status_code,404)
+            self.assertEqual(client(True).get(path,headers=owner).status_code,404)
+            with self.assertRaises(Conflict):
+                consume(self.dsn,review)
+            item=api.get(path,headers=owner).json()
+            decision={"decision":"approve","manifest_digest":item["manifest_digest"]}
+            self.assertEqual(api.post(path,headers=other,json=decision).status_code,404)
+            self.assertEqual(api.post(path,headers=owner,json=dict(decision,manifest_digest="0"*64)).status_code,409)
+            self.assertEqual(api.post(path,headers=owner,json=dict(decision,owner=self.owner)).status_code,422)
+            self.assertEqual(api.post(path,headers={**owner,"Content-Type":"application/json"},
+                content='{"decision":"reject","decision":"approve","manifest_digest":"'+item["manifest_digest"]+'"}').status_code,422)
+            with ThreadPoolExecutor(2) as pool:
+                codes=list(pool.map(lambda _:api.post(path,headers=owner,json=decision).status_code,range(2)))
+            self.assertEqual(sorted(codes),[200,409])
+            self.assertEqual(client().get(path,headers=owner).json()["decision"],"approve")
+            with patch("investigation_planner.reviews.preview",return_value={"changed":True}):
+                with self.assertRaises(Conflict):
+                    consume(self.dsn,review)
+            self.assertEqual(consume(self.dsn,review)["feedback"]["verdict"],"reproduced")
+            with self.assertRaises(Conflict):
+                consume(self.dsn,review)
+
+    def test_expired_or_rejected_approvals(self):
+        from investigation_planner.reviews import create, inspect, decide, consume
+        for expired in (True,False):
+            review=create(self.dsn,self.owner,"payment-python")
+            digest=inspect(self.dsn,self.owner,review)["manifest_digest"]
+            if expired:
+                with connect_database(self.dsn) as db:
+                    db.execute("""UPDATE projectx.fixture_reviews SET created_at=now()-interval '2 days',
+                        expires_at=now()-interval '1 day' WHERE id=%s""",(review,))
+                with self.assertRaises(Conflict):
+                    decide(self.dsn,self.owner,review,digest,"approve")
+            else:
+                decide(self.dsn,self.owner,review,digest,"reject")
+            with self.assertRaises(Conflict):
+                consume(self.dsn,review)

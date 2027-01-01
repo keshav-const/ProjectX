@@ -93,3 +93,14 @@ TypeScript typecheck also passed. Skipped opt-in live tests were not treated as 
 ## Operator-only synthetic model check
 
 Set OPENAI_API_KEY and PROJECTX_PHASE4_MODEL privately in the operator environment only. Each invocation of `python -m investigation_planner.provider_check --fixture payment-python --allow-synthetic-source` permits one potentially billable call. Substitute payment-typescript for the other fixture. The only source sent is the selected repository-owned synthetic payment example. No GitHub credentials are required. Use a model supporting the configured structured response format. Exit 0 means a locally valid proposal cited the expected suspect symbol and runtime. Exit 1 covers other model outcomes, including abstention. Exit 2 indicates a setup or command failure. Record provider/model version, aggregate counts and usage separately. No live invocation was made during implementation. A passing result establishes neither causal accuracy nor execution safety.
+
+## Durable review of fixed fixtures
+
+Migration 0004 stores the exact synthetic context, proposal, selected witness and policy as a digest-bound manifest. This path uses scripted proposals. It is available only to the private PostgreSQL API and operator. The hosted intake and browser bridge expose no review endpoint.
+
+1. With the worker role and PROJECTX_WORKER_DATABASE_URL, run `python -m investigation_planner.reviews prepare --owner UUID --fixture payment-python`. Use a persisted owner UUID. Keep the returned review ID.
+2. On the private API, GET `/v1/fixture-reviews/{review_id}` using a valid short-lived service assertion for that owner. Inspect the source, proposal, witness, policy and digest. No owner field is accepted from the request body.
+3. POST application/json to the same route with exactly `{"decision":"approve","manifest_digest":"<64 hex characters>"}` or use reject. The database permits one decision within 24 hours. No automatic execution occurs.
+4. An operator may run `python -m investigation_planner.reviews consume --review UUID` once. The current fixture must reproduce the manifest digest. Consumption commits before execution. A crash after consumption requires a new review. No generated code, arbitrary repositories, live model sessions or hosted worker are supported here. The local demo remains an independent operator test.
+
+The private service authenticates the requesting service assertion. There is no human-facing approval UI or external signing service. This table does not persist the in-memory model budget. Use the SQL role bootstrap after applying all four migrations. For existing role installations apply only the review grants after migration 0004.

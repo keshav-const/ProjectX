@@ -32,3 +32,9 @@ GRANT SELECT,INSERT,UPDATE(status,finished_at) ON projectx.job_attempts TO proje
 GRANT INSERT ON projectx.job_events TO projectx_worker, projectx_jobs_api;
 GRANT SELECT ON projectx.job_events TO projectx_jobs_api;
 GRANT USAGE ON SEQUENCE projectx.job_events_sequence_seq TO projectx_worker,projectx_jobs_api;
+
+-- Private fixture review only. Hosted intake has no review access.
+GRANT SELECT ON projectx.fixture_reviews,projectx.fixture_decisions TO projectx_jobs_api,projectx_worker;
+GRANT INSERT(review_id,owner_id,manifest_digest,decision) ON projectx.fixture_decisions TO projectx_jobs_api;
+GRANT INSERT(owner_id,fixture,manifest,manifest_digest) ON projectx.fixture_reviews TO projectx_worker;
+GRANT SELECT,INSERT(review_id) ON projectx.fixture_redemptions TO projectx_worker;

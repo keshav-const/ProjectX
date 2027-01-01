@@ -180,6 +180,34 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
         try: return indexes.context(owner,delivery,role,q)
         except (OSError,ValueError):raise HTTPException(503,"Index integrity check failed") from None
 
+    if postgres_dsn is not None and not intake_only:
+        from investigation_planner.reviews import inspect, decide
+
+        @app.get("/v1/fixture-reviews/{review_id}")
+        def review(review_id: str, response: Response, owner: str=Depends(identity)):
+            response.headers["Cache-Control"]="no-store"
+            return inspect(postgres_dsn,owner,review_id)
+
+        @app.post("/v1/fixture-reviews/{review_id}")
+        async def review_decision(review_id: str, request: Request, owner: str=Depends(identity)):
+            if request.headers.get("content-type","").split(";")[0]!="application/json":
+                raise HTTPException(415,"JSON required")
+            try:
+                def unique_fields(pairs):
+                    if len(dict(pairs))!=len(pairs):
+                        raise ValueError()
+                    return dict(pairs)
+                data=json.loads(await bounded_body(request,256),object_pairs_hook=unique_fields)
+                if (not isinstance(data,dict) or set(data)!={"manifest_digest","decision"}
+                    or not isinstance(data["manifest_digest"],str)
+                    or not re.fullmatch("[a-f0-9]{64}",data["manifest_digest"])
+                    or data["decision"] not in ("approve","reject")):
+                    raise ValueError()
+            except (ValueError,UnicodeError):
+                raise HTTPException(422,"Invalid review decision") from None
+            return await asyncio.to_thread(decide,postgres_dsn,owner,review_id,
+                                           data["manifest_digest"],data["decision"])
+
     return app
 
 def app_from_env():

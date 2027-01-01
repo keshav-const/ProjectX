@@ -17,7 +17,7 @@ import tempfile
 from investigation_service.fixtures import PY_GOOD, PY_BAD, PY_WITNESS, TS_GOOD, TS_BAD, TS_WITNESS
 from investigation_service.github_source import SourceFile, SourceSnapshot
 from investigator.engine import investigate
-from .context import build_context
+from .context import build_context, digest
 from .evidence import bind_review, correlate
 from .model import ModelReply, plan
 
@@ -79,7 +79,15 @@ def fixture_repository(fixture):
         yield context,repo,root/witness_name
 
 
-def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
+def review_manifest(fixture,context,proposal):
+    _,_,_,witness,runtime,selector,_ = FIXTURES[fixture]
+    return {"fixture":fixture,"model_mode":"scripted_fixture_no_llm",
+            "context":context.payload(),"proposal":proposal.model_dump(mode="json"),
+            "hypothesis_index":0,"witness":witness,"runtime":runtime,"test_id":selector,
+            "repeats":2,"timeout_seconds":15.0}
+
+
+def run_demo(fixture="payment-python", *, approve_trusted_fixture=False, expected_digest=None):
     _,_,_,witness,runtime,test_id,_ = FIXTURES[fixture]
     with fixture_repository(fixture) as (context,repo,path):
         outcome=asyncio.run(plan(context,FixtureReplay(context,runtime,test_id)))
@@ -93,9 +101,12 @@ def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
             return summary
         # Only the exact compiled-in witness is written; no model text is ever
         # interpreted as code, a selector, a shell command, or a repository path.
+        manifest=review_manifest(fixture,context,proposal)
+        if expected_digest is not None and digest(manifest)!=expected_digest:
+            raise ValueError("Fixture manifest changed before execution")
         witness_bytes=witness.encode("utf-8")
         binding=bind_review(context,proposal,0,witness_bytes,runtime,test_id,
-                            approved=True,repeats=2,timeout_seconds=15.0)
+                            approved=True,repeats=manifest["repeats"],timeout_seconds=manifest["timeout_seconds"])
         path.write_bytes(witness_bytes)
         report=investigate(repo,binding.known_good_commit,binding.suspect_commit,path,
                            test_id,repeats=binding.repeats,timeout=binding.timeout_seconds,

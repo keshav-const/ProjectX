@@ -824,3 +824,11 @@ The production Next.js build with a private FastAPI process passed the PostgreSQ
 ## ADR-076 — Isolate a one-request live model check from execution
 
 The operator command accepts only an existing synthetic fixture name and explicit consent. It builds the same pinned fixture context as the demo, permits a single provider call, reports aggregate metering and checks for the expected suspect symbol and runtime. It cannot accept arbitrary source, execute a proposal or print raw output. This keeps model transport and basic grounding measurable before any private repository egress. A target match on one synthetic example cannot establish reasoning accuracy. Scripted tests verified refusal without opt-in, metered malformed replies, one-call enforcement and target detection. The live provider remains untested because this environment has no operator credential or model selection.
+
+## ADR-077 — Record one authenticated decision and one redemption per fixed fixture
+
+Bind the owner UUID, exact review manifest digest and decision in PostgreSQL. Separate insert-only decision and redemption rows prevent approval replacement or two concurrent consumers. A database-clock 24 hour window is a development default for review, separate from the 35 second model budget. Rebuild the manifest before consuming and verify it again inside the runner. Only the two original fixtures are eligible. The intake-only profile exposes no approval routes.
+
+An in-memory flag cannot survive restart. Holding a transaction open across human review or execution would exhaust connections. Committing redemption before execution means a crash may consume an approval without a result. This deliberately requires new review for another attempt. It does not guarantee exactly-once execution. The private API authenticates existing service assertions. Full browser approval, generated tests, signed evidence and durable model accounting remain separate work.
+
+PostgreSQL 17 passed 23 database tests, including restart, competing decisions, wrong owner/digest, duplicate fields, changed manifest, rejection, expiry, repeated consumption and actual approved Python reproduction. The production HTTP test passed again with the fourth migration.

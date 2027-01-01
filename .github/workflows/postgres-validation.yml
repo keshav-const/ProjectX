@@ -5,6 +5,7 @@ on:
     paths:
       - "database/**"
       - "investigation_service/**"
+      - "investigation_planner/**"
       - "requirements-service.txt"
       - "lib/postgresIdentityStore.ts"
       - "lib/identityPersistence.ts"
