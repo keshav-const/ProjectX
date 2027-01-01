@@ -77,3 +77,7 @@ The configured grant and SQL grant must agree on installation, repository, owner
 ## Fixture worker
 
 For private development only, the worker selects `PROJECTX_PERSISTENCE=postgres` and its own `PROJECTX_WORKER_DATABASE_URL`. Use the same private artifact root as the API, separate from any SQLite deployment. The worker refuses intake-only mode. Run `python -m investigation_service.worker --once` only for the existing trusted fixtures. File writes precede the final database transaction, so failures can leave unreferenced files. Keep the SQLite cleanup tool away from this root. A crashed claim waits up to 30 minutes for expiry plus the next recovery scan. The database clock controls expiry. Never run the owner-only hosted acceptance image as a worker.
+
+## Private API and indexing
+
+Select `PROJECTX_PERSISTENCE=postgres` with `PROJECTX_INTAKE_DATABASE_URL` in FastAPI. For private fixture development only, this login additionally needs the API grants. The separate operator indexer uses `PROJECTX_INDEX_DATABASE_URL`. Use one new private PROJECTX_SERVICE_ROOT per deployment, shared by the API, indexer and worker on the same host. The .postgres-storage marker prevents accidental SQLite reuse or cleanup. Keep legacy roots separate. PostgreSQL hosted intake disables context and job access. Use the dedicated operator workflow for static source acquisition.

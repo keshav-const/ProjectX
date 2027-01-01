@@ -18,3 +18,13 @@ def configured_secret():
     secret = os.environ.get("PROJECTX_SERVICE_SECRET","").encode()
     if len(secret)<32: raise ValueError("PROJECTX_SERVICE_SECRET must have at least 32 bytes")
     return secret
+
+
+def bind_storage(root, postgres):
+    marker = root / ".postgres-storage"
+    if postgres:
+        if (root / "jobs.db").exists():
+            raise ValueError("Use a separate PostgreSQL artifact root")
+        marker.touch(mode=0o600,exist_ok=True)
+    elif marker.exists():
+        raise ValueError("PostgreSQL artifact root requires explicit backend selection")

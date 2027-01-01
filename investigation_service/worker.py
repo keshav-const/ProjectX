@@ -14,7 +14,7 @@ import time
 
 from investigator.sandbox import DockerRunsc, SandboxError, SandboxCleanupError
 from .artifacts import Artifacts
-from .config import configured_root, private_root
+from .config import bind_storage, configured_root, private_root
 from .fixtures import execute_fixture
 from .store import Store
 
@@ -68,6 +68,7 @@ def run_worker(root: Path, once=False, stop=None, *, sandbox_image_id=None, sand
             raise ValueError("Intake-only profile cannot start a worker")
         artifacts=Artifacts(root)
         backend=os.getenv("PROJECTX_PERSISTENCE","legacy")
+        bind_storage(root,backend=="postgres")
         if backend=="postgres":
             from .postgres_jobs import PostgresJobs
             store=PostgresJobs(os.environ["PROJECTX_WORKER_DATABASE_URL"],artifacts)

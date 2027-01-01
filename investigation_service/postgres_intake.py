@@ -127,3 +127,44 @@ class PostgresInbox(Inbox):
             if not grant:
                 raise PermissionError("Grant revoked or changed")
             return grant, row
+
+
+class PostgresIndexes:
+    def __init__(self, inbox, artifacts):
+        self.inbox, self.artifacts = inbox, artifacts
+
+    def publish(self, delivery, role, index):
+        from .postgres_jobs import record_artifact
+        if role not in ("base","head"):
+            raise ValueError("Invalid PR revision role")
+        grant, row = self.inbox.granted_pr(delivery)
+        if index["repository"] != grant.repository or index["commit"] != row[role+"_sha"]:
+            raise ValueError("Index does not match the granted PR revision")
+        digest = self.artifacts.put(index)
+        size = len(self.artifacts.read(digest))
+        with transaction(self.inbox.dsn) as db:
+            db.execute("SELECT pg_advisory_xact_lock(%s)", (INBOX_LOCK,))
+            if not self.inbox._active(db, row):
+                raise PermissionError("Grant revoked or changed")
+            record_artifact(db,digest,size)
+            db.execute("""INSERT INTO projectx.repo_indexes
+                (delivery_id,owner_id,revision_role,base_sha,head_sha,artifact_digest)
+                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (delivery_id,revision_role)
+                DO UPDATE SET artifact_digest=excluded.artifact_digest,indexed_at=clock_timestamp()""",
+                (delivery,grant.owner,role,row["base_sha"],row["head_sha"],digest))
+        return digest
+
+    def context(self, owner, delivery, role, query):
+        from .index_repository import read_context
+        if not canonical_owner(owner):
+            raise NotFound()
+        with transaction(self.inbox.dsn) as db:
+            row = db.execute(f"""SELECT {FIELDS} FROM projectx.webhook_deliveries
+                WHERE delivery_id=%s AND owner_id=%s AND kind='pull_request'""",(delivery,owner)).fetchone()
+            if not row or not self.inbox._active(db,row):
+                raise NotFound()
+            ref = db.execute("""SELECT artifact_digest AS digest,commit_sha FROM projectx.repo_indexes
+                WHERE delivery_id=%s AND owner_id=%s AND revision_role=%s""",(delivery,owner,role)).fetchone()
+            if not ref:
+                raise NotFound()
+        return read_context(self.artifacts,ref,row["repository"],role,query)

@@ -17,6 +17,8 @@ from .index_repository import IndexStore
 from .store import Store
 
 def retain(root:Path,days:int,*,apply:bool=False,quiesced:bool=False,now=None):
+    if os.getenv("PROJECTX_PERSISTENCE","legacy")!="legacy" or (root/".postgres-storage").exists():
+        raise ValueError("SQLite retention cannot manage PostgreSQL artifacts")
     if type(days) is not int or not 1<=days<=3650:
         raise ValueError("Retention days must be between 1 and 3650")
     if apply and not quiesced:

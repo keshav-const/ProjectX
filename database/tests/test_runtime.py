@@ -139,3 +139,57 @@ class RuntimeTests(unittest.TestCase):
         result = queue.get(self.owner,job.id)
         self.assertEqual((result.status,result.verdict),("completed","reproduced"))
         self.assertEqual(json.loads(queue.artifacts.read(result.artifact_sha256))["verdict"],result.verdict)
+
+    def test_signed_http_restart_and_job_api(self):
+        from fastapi.testclient import TestClient
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from investigation_service.api import create_app
+        from investigation_service.auth import issue
+        secret = b"a"*40
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def client(limited=True):
+                return TestClient(create_app(root,secret,github_grants=[self.grant],
+                    webhook_secret=self.key,intake_only=limited,postgres_dsn=self.dsn))
+            owner = {"Authorization":"Bearer "+issue(secret,self.owner),"Idempotency-Key":"test-key"}
+            other = {"Authorization":"Bearer "+issue(secret,self.other)}
+            body = json.dumps(self.payload).encode()
+            headers = {"X-Hub-Signature-256":"sha256="+hmac.digest(self.key,body,"sha256").hex(),
+                       "X-GitHub-Delivery":"delivery","X-GitHub-Event":"issues"}
+            for fresh in [True,False]:
+                api = client()
+                res = api.post("/v1/github/webhook",headers=headers,content=body)
+                self.assertEqual(res.json(),{"accepted":True,"new":fresh})
+                self.assertEqual(api.post("/v1/github/webhook",headers=headers,content=body+b" ").status_code,403)
+                self.assertEqual(api.get("/v1/github/inbox",headers=other).json(),[])
+                self.assertEqual(len(api.get("/v1/github/inbox",headers=owner).json()),1)
+            self.assertEqual(api.post("/v1/jobs",headers=owner,json={"fixture":"payment-python"}).status_code,403)
+            job=client(False).post("/v1/jobs",headers=owner,json={"fixture":"payment-python"}).json()
+            self.assertEqual(client(False).get("/v1/jobs/"+job["id"],headers=owner).json(),job)
+            self.assertEqual(api.get("/v1/jobs/"+job["id"],headers=owner).status_code,404)
+            self.assertFalse((root/"jobs.db").exists())
+            with self.assertRaises(ValueError):
+                create_app(root,secret)
+
+    def test_pinned_index_scope_and_revocation(self):
+        from investigation_service.postgres_intake import PostgresIndexes
+        from investigation_service.store import NotFound
+        from investigation_service.github_source import SourceSnapshot, SourceFile
+        from investigation_service.repo_index import build_index
+        pr = dict(self.payload["issue"],base={"repo":{"id":10},"sha":"a"*40},
+                  head={"repo":{"id":10},"sha":"b"*40})
+        self.send("pr",dict(self.payload,pull_request=pr),"pull_request")
+        indexes=PostgresIndexes(self.inbox,self.queue().artifacts)
+        snapshot=SourceSnapshot("sample/repo","b"*40,"c"*40,
+            (SourceFile("demo.py","d"*40,"def total(): return 42\n"),),0)
+        index=build_index(snapshot)
+        with self.assertRaises(ValueError):
+            indexes.publish("pr","base",index)
+        digest=indexes.publish("pr","head",index)
+        self.assertEqual(indexes.context(self.owner,"pr","head","total")["index_sha256"],digest)
+        with self.assertRaises(NotFound):
+            indexes.context(self.other,"pr","head","total")
+        self.send("remove",{"action":"deleted","installation":{"id":20}},"installation")
+        with self.assertRaises(NotFound):
+            indexes.context(self.owner,"pr","head","total")

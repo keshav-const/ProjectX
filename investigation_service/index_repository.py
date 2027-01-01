@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 import httpx
 from .artifacts import Artifacts
-from .config import configured_root
+from .config import bind_storage, configured_root
 from .github_intake import Inbox,configured_grants
 from .github_source import GitHubSource,read_private_key
 from .repo_index import build_index,search_index
@@ -42,13 +42,17 @@ class IndexStore:
         with self.inbox.store.connect() as db:
             row=db.execute("SELECT * FROM repo_indexes WHERE owner=? AND delivery=? AND role=?",(owner,delivery,role)).fetchone()
         if row is None:raise NotFound()
-        index=json.loads(self.artifacts.read(row["digest"]))
-        if index["commit"]!=row["commit_sha"] or index["repository"]!=grant.repository:raise ValueError("Index provenance mismatch")
-        return {"repository":index["repository"],"commit":index["commit"],"role":role,"index_sha256":row["digest"],
-                "indexed_files":len(index["files"]),"skipped_supported_files":index["skipped_supported_files"],
-                "files_with_parse_errors":sum(bool(x["parse_errors"]) for x in index["files"]),
-                "truncated_files":sum(bool(x["truncated"]) for x in index["files"]),
-                "limitations":index["limitations"],"matches":search_index(index,query)}
+        return read_context(self.artifacts,row,grant.repository,role,query)
+
+
+def read_context(artifacts,row,repository,role,query):
+    index=json.loads(artifacts.read(row["digest"]))
+    if index["commit"]!=row["commit_sha"] or index["repository"]!=repository:raise ValueError("Index provenance mismatch")
+    return {"repository":index["repository"],"commit":index["commit"],"role":role,"index_sha256":row["digest"],
+            "indexed_files":len(index["files"]),"skipped_supported_files":index["skipped_supported_files"],
+            "files_with_parse_errors":sum(bool(x["parse_errors"]) for x in index["files"]),
+            "truncated_files":sum(bool(x["truncated"]) for x in index["files"]),
+            "limitations":index["limitations"],"matches":search_index(index,query)}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -56,14 +60,24 @@ def main():
     parser.add_argument("--role",choices=("base","head"),default="head")
     args=parser.parse_args()
     root=configured_root()
-    inbox=Inbox(Store(root/"jobs.db"),configured_grants(),None)
+    backend=os.getenv("PROJECTX_PERSISTENCE","legacy")
+    bind_storage(root,backend=="postgres")
+    if backend=="postgres":
+        from .postgres_intake import PostgresInbox, PostgresIndexes
+        inbox=PostgresInbox(os.environ["PROJECTX_INDEX_DATABASE_URL"],configured_grants(),None)
+        indexes=PostgresIndexes(inbox,Artifacts(root))
+    elif backend=="legacy":
+        inbox=Inbox(Store(root/"jobs.db"),configured_grants(),None)
+        indexes=IndexStore(inbox,Artifacts(root))
+    else:
+        raise ValueError("Unknown index persistence backend")
     grant,event=inbox.granted_pr(args.delivery)
     key_path=Path(os.environ["PROJECTX_GITHUB_APP_PRIVATE_KEY"])
     key=read_private_key(key_path)
     with httpx.Client(timeout=10,follow_redirects=False,trust_env=False) as client:
         snapshot=GitHubSource(client,os.environ["PROJECTX_GITHUB_APP_ID"],key).acquire(grant,event[args.role+"_sha"])
     index=build_index(snapshot)
-    digest=IndexStore(inbox,Artifacts(root)).publish(args.delivery,args.role,index)
+    digest=indexes.publish(args.delivery,args.role,index)
     print(json.dumps({"indexed_files":len(index["files"]),"commit":index["commit"],"index_sha256":digest}))
 
 if __name__=="__main__":main()

@@ -16,7 +16,7 @@ from .auth import verify
 from .artifacts import Artifacts
 from .github_intake import Inbox, Grant, configured_grants
 from .index_repository import IndexStore
-from .config import configured_root, configured_secret, private_root
+from .config import bind_storage, configured_root, configured_secret, private_root
 from .contracts import JobRequest, JobView, Event
 from .store import Store, Conflict, NotFound
 
@@ -31,14 +31,32 @@ async def bounded_body(request: Request, limit=MAX_BODY):
         body.extend(data)
     return bytes(body)
 
-def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None, intake_only: bool=False) -> FastAPI:
+def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=None, webhook_secret: bytes | None=None, intake_only: bool=False, postgres_dsn: str | None=None) -> FastAPI:
     if len(secret)<32: raise ValueError("Service signing secret must have at least 32 bytes")
     root=private_root(root)
-    store=Store(root/"jobs.db")
+    bind_storage(root,postgres_dsn is not None)
     artifacts=Artifacts(root)
-    inbox=Inbox(store,github_grants or [],webhook_secret)
-    indexes=IndexStore(inbox,artifacts)
+    if postgres_dsn is None:
+        store=Store(root/"jobs.db")
+        inbox=Inbox(store,github_grants or [],webhook_secret)
+        indexes=IndexStore(inbox,artifacts)
+    else:
+        from .postgres_intake import PostgresInbox, PostgresIndexes, transaction
+        from .postgres_jobs import PostgresJobs
+        with transaction(postgres_dsn) as db:
+            db.execute("SELECT delivery_id FROM projectx.webhook_deliveries LIMIT 0")
+            if not intake_only:
+                db.execute("SELECT id FROM projectx.jobs LIMIT 0")
+        store=PostgresJobs(postgres_dsn,artifacts)
+        inbox=PostgresInbox(postgres_dsn,github_grants or [],webhook_secret)
+        indexes=PostgresIndexes(inbox,artifacts)
     app=FastAPI(title="ProjectX internal investigation API",version="1.0",docs_url=None,redoc_url=None,openapi_url=None)
+
+    if postgres_dsn is not None:
+        from psycopg import Error
+        @app.exception_handler(Error)
+        async def database_unavailable(request, exc):
+            return JSONResponse({"detail":"Persistence unavailable"},status_code=503)
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
@@ -84,19 +102,23 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
 
     @app.get("/v1/jobs",response_model=list[JobView])
     def jobs(owner: str=Depends(identity)):
+        if intake_only: return []
         return store.list(owner)
 
     @app.get("/v1/jobs/{job_id}",response_model=JobView)
     def get(job_id: str, owner: str=Depends(identity)):
+        if intake_only: raise NotFound()
         return store.get(owner,job_id)
 
     @app.get("/v1/jobs/{job_id}/events",response_model=list[Event])
     def events(job_id: str, after: int=Query(default=0,ge=0),owner: str=Depends(identity)):
+        if intake_only: raise NotFound()
         return store.events(owner,job_id,after)
 
     @app.get("/v1/jobs/{job_id}/stream")
     async def stream(job_id: str, request: Request, after: int=Query(default=0,ge=0),
                      last_event_id: str | None=Header(default=None),owner: str=Depends(identity)):
+        if intake_only: raise NotFound()
         store.get(owner,job_id)
         if last_event_id is not None:
             if not re.fullmatch(r"[0-9]{1,18}",last_event_id):raise HTTPException(400,"Invalid event cursor")
@@ -130,6 +152,7 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
 
     @app.get("/v1/jobs/{job_id}/artifact")
     def artifact(job_id: str, owner: str=Depends(identity)):
+        if intake_only: raise NotFound()
         job=store.get(owner,job_id)
         if job.status!="completed" or not job.artifact_sha256: raise NotFound()
         try: data=artifacts.read(job.artifact_sha256)
@@ -153,12 +176,17 @@ def create_app(root: Path, secret: bytes, *, github_grants: list[Grant] | None=N
     @app.get("/v1/github/inbox/{delivery}/context")
     def context(delivery: str, role: Literal["base","head"]="head", q: str=Query(min_length=1,max_length=120),
                 owner: str=Depends(identity)):
+        if intake_only and postgres_dsn is not None: raise NotFound()
         try: return indexes.context(owner,delivery,role,q)
         except (OSError,ValueError):raise HTTPException(503,"Index integrity check failed") from None
 
     return app
 
 def app_from_env():
-    return create_app(configured_root(),configured_secret(),github_grants=configured_grants(),
+    backend=os.getenv("PROJECTX_PERSISTENCE","legacy")
+    if backend not in ("legacy","postgres"):
+        raise ValueError("Unknown service persistence backend")
+    dsn=os.environ["PROJECTX_INTAKE_DATABASE_URL"] if backend=="postgres" else None
+    return create_app(configured_root(),configured_secret(),github_grants=configured_grants(),postgres_dsn=dsn,
                       webhook_secret=os.environ.get("PROJECTX_GITHUB_WEBHOOK_SECRET","").encode() or None,
                       intake_only=os.environ.get("PROJECTX_INTAKE_ONLY")=="1")

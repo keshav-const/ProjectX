@@ -802,3 +802,9 @@ Claim the oldest available row with FOR UPDATE SKIP LOCKED, commit a unique toke
 A process-only lease cannot identify stale database writes. Heartbeats would accommodate variable workloads but add a recovery protocol. The fixed lease has a delayed recovery cost and should be revisited before longer workloads. The private artifact filesystem and local worker lease still constrain this to one host. No public execution profile is enabled.
 
 Real PostgreSQL 17 tests race six submissions and claims, simulate expiry and stale completion before and after retry, check ordered cursor events, capacity, owner isolation, cancellation and evidence mismatch. A real trusted Python fixture completed through run_one with a reproduced verdict.
+
+## ADR-073 — Select SQL storage at the service boundary and protect the artifact root
+
+FastAPI selects the PostgreSQL inbox, pinned index and job adapters as a group, with explicit legacy selection by default. Preflight reads the expected schema. Unknown backends, missing DSNs and mismatched storage roots fail closed. The hosted SQL intake permits inbox operations only. Index publication checks immutable PR coordinates and rechecks the grant under the revocation lock. Reads require current authorization and verify the artifact digest and revision.
+
+Mixing SQLite and PostgreSQL references could let legacy orphan cleanup delete live SQL evidence. A separate marked root prevents that failure and preserves rollback. A database transaction never spans GitHub acquisition or artifact reads/writes. Orphans are possible until SQL-aware retention is added. PostgreSQL 17 tests verified signed HTTP delivery, tamper rejection, application restart, job API persistence, intake-only refusal, wrong owner, wrong revision and revocation of indexed context. The existing service suite passed with one opt-in skip.
