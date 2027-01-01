@@ -794,3 +794,11 @@ A pre-insert lookup would race. Dual writes would need reconciliation and a lega
 Share signature, allowlist, event and same-repository PR validation across both backends. PostgreSQL checks the configured owner, immutable repository and installation IDs, canonical repository name, SQL grant and both revocation tables. A transaction-scoped advisory lock serializes writes against the global 5,000 delivery cap and revocation changes. Delivery IDs and body digests each deduplicate, with conflicting matches rejected. Listing applies access and tombstones before the limit in a single query.
 
 Separate parsers risk policy drift. A unique index alone cannot enforce global capacity. The short lock trades throughput for a simple invariant at development scale. Tests on PostgreSQL 17 race six signed deliveries, restart the adapter, check conflicting digest/ID pairs, deny mismatched owners and preserve both kinds of revocation. These generated requests do not establish actual GitHub HTTPS delivery.
+
+## ADR-072 — Fence PostgreSQL fixture execution with expiring attempts
+
+Claim the oldest available row with FOR UPDATE SKIP LOCKED, commit a unique token and attempt with its event, then release the transaction before execution. A separate short advisory lock covers submissions and retries because both consume shared capacity. A 30 minute lease accommodates the current maximum of ten 120-second attempts plus setup. Completion checks the token and database time again after artifact registration. Cancellation takes precedence. Recovery marks only expired attempts interrupted and requires explicit retry. The worker checks periodically as well as at startup.
+
+A process-only lease cannot identify stale database writes. Heartbeats would accommodate variable workloads but add a recovery protocol. The fixed lease has a delayed recovery cost and should be revisited before longer workloads. The private artifact filesystem and local worker lease still constrain this to one host. No public execution profile is enabled.
+
+Real PostgreSQL 17 tests race six submissions and claims, simulate expiry and stale completion before and after retry, check ordered cursor events, capacity, owner isolation, cancellation and evidence mismatch. A real trusted Python fixture completed through run_one with a reproduced verdict.

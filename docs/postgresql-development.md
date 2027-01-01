@@ -73,3 +73,7 @@ After migrating a disposable loopback projectx_test database, set PROJECTX_TEST_
 ## Signed inbox
 
 The configured grant and SQL grant must agree on installation, repository, owner UUID and repository name. The service stores bounded event metadata and a body digest. A signed removal, suspension or deletion persists even across restarts. Replaying a prior event cannot restore access. Run `python -m unittest database.tests.test_runtime -v` only against the disposable test database described above. These tests recreate the projectx schema.
+
+## Fixture worker
+
+For private development only, the worker selects `PROJECTX_PERSISTENCE=postgres` and its own `PROJECTX_WORKER_DATABASE_URL`. Use the same private artifact root as the API, separate from any SQLite deployment. The worker refuses intake-only mode. Run `python -m investigation_service.worker --once` only for the existing trusted fixtures. File writes precede the final database transaction, so failures can leave unreferenced files. Keep the SQLite cleanup tool away from this root. A crashed claim waits up to 30 minutes for expiry plus the next recovery scan. The database clock controls expiry. Never run the owner-only hosted acceptance image as a worker.

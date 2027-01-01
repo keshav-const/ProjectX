@@ -64,8 +64,17 @@ def run_worker(root: Path, once=False, stop=None, *, sandbox_image_id=None, sand
     root=private_root(root)
     event=stop or threading.Event()
     with worker_lease(root):
-        store=Store(root/"jobs.db")
+        if os.getenv("PROJECTX_INTAKE_ONLY") == "1":
+            raise ValueError("Intake-only profile cannot start a worker")
         artifacts=Artifacts(root)
+        backend=os.getenv("PROJECTX_PERSISTENCE","legacy")
+        if backend=="postgres":
+            from .postgres_jobs import PostgresJobs
+            store=PostgresJobs(os.environ["PROJECTX_WORKER_DATABASE_URL"],artifacts)
+        elif backend=="legacy":
+            store=Store(root/"jobs.db")
+        else:
+            raise ValueError("Unknown worker persistence backend")
         if sandbox_state_dir is not None and sandbox_image_id is None:
             raise ValueError("Sandbox state directory requires isolated worker")
         executor=execute_fixture
@@ -78,10 +87,14 @@ def run_worker(root: Path, once=False, stop=None, *, sandbox_image_id=None, sand
             executor=partial(execute_fixture,sandbox_image_id=sandbox_image_id,sandbox_state_dir=sandbox_state_dir)
         recovered=store.recover_interrupted()
         log.info("worker_started recovered=%d",recovered)
+        next_recovery=time.monotonic()+30
         while not event.is_set():
+            if backend=="postgres" and time.monotonic()>=next_recovery:
+                store.recover_interrupted()
+                next_recovery=time.monotonic()+30
             worked=run_one(store,artifacts,event.is_set,executor=executor)
             if once: return
-            if not worked: event.wait(0.25)
+            if not worked: event.wait(2 if backend=="postgres" else 0.25)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

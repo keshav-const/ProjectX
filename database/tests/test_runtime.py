@@ -69,3 +69,73 @@ class RuntimeTests(unittest.TestCase):
         self.inbox = PostgresInbox(self.dsn,[Grant(20,10,"sample/repo",self.other)],self.key)
         with self.assertRaises(PermissionError):
             self.send()
+
+    def queue(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from investigation_service.postgres_jobs import PostgresJobs
+        from investigation_service.artifacts import Artifacts
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return PostgresJobs(self.dsn,Artifacts(Path(folder.name)))
+
+    def test_queue_race_scope_fencing_and_events(self):
+        from investigation_service.contracts import JobRequest
+        from investigation_service.store import NotFound
+        queue = self.queue()
+        request = JobRequest(fixture="payment-python")
+        with ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(lambda _:queue.create(self.owner,"unique-key",request),range(6)))
+            self.assertEqual(sum(created for _,created in results),1)
+            claims = list(filter(None,pool.map(lambda _:queue.claim(),range(6))))
+        self.assertEqual(len(claims),1)
+        job, token, spec = claims[0]
+        self.assertEqual(spec,request)
+        self.assertEqual(queue.list(self.other),[])
+        for action in (queue.cancel,queue.get,queue.retry,queue.events):
+            with self.assertRaises(NotFound):
+                action(self.other,job)
+        self.assertEqual(queue.recover_interrupted(),0)
+        with connect_database(self.dsn) as db:
+            db.execute("UPDATE projectx.jobs SET lease_until=now()-interval '1 second'")
+        self.assertTrue(queue.cancelled(job,token))
+        with self.assertRaises(Conflict):
+            queue.finish(job,token,error_code="stale")
+        self.assertEqual(queue.recover_interrupted(),1)
+        queue.retry(self.owner,job)
+        _,second,_ = queue.claim()
+        with self.assertRaises(Conflict):
+            queue.finish(job,token,error_code="stale")
+        digest = queue.artifacts.put({"verdict":"inconclusive"})
+        with self.assertRaises(ValueError):
+            queue.finish(job,second,verdict="reproduced",artifact_sha256=digest)
+        queue.finish(job,second,verdict="inconclusive",artifact_sha256=digest)
+        self.assertEqual(queue.get(self.owner,job).artifact_sha256,digest)
+        events = queue.events(self.owner,job)
+        self.assertEqual([e.kind for e in events],["submitted","claimed","interrupted","retry_queued","claimed","completed"])
+        self.assertEqual(queue.events(self.owner,job,events[-2].sequence),events[-1:])
+
+    def test_cancel_and_capacity(self):
+        from investigation_service.contracts import JobRequest
+        queue = self.queue()
+        request = JobRequest(fixture="payment-python")
+        jobs = [queue.create(self.owner,f"sample-{i:03}",request)[0] for i in range(5)]
+        with self.assertRaises(Conflict):
+            queue.create(self.owner,"overflow",request)
+        job,token,_ = queue.claim()
+        self.assertTrue(queue.cancel(self.owner,job).cancel_requested)
+        self.assertTrue(queue.cancelled(job,token))
+        self.assertEqual(queue.finish(job,token,error_code="stopped").status,"cancelled")
+        self.assertEqual(queue.cancel(self.owner,jobs[-1].id).status,"cancelled")
+        with self.assertRaises(Conflict):
+            queue.create(self.owner,"sample-000",JobRequest(fixture="payment-typescript"))
+
+    def test_worker_runs_real_trusted_fixture(self):
+        from investigation_service.worker import run_one
+        from investigation_service.contracts import JobRequest
+        queue = self.queue()
+        job,_ = queue.create(self.owner,"real-demo",JobRequest(fixture="payment-python"))
+        self.assertTrue(run_one(queue,queue.artifacts))
+        result = queue.get(self.owner,job.id)
+        self.assertEqual((result.status,result.verdict),("completed","reproduced"))
+        self.assertEqual(json.loads(queue.artifacts.read(result.artifact_sha256))["verdict"],result.verdict)
