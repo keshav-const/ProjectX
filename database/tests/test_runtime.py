@@ -193,3 +193,64 @@ class RuntimeTests(unittest.TestCase):
         self.send("remove",{"action":"deleted","installation":{"id":20}},"installation")
         with self.assertRaises(NotFound):
             indexes.context(self.owner,"pr","head","total")
+
+    def test_runtime_privileges_and_separation(self):
+        from pathlib import Path
+        from psycopg.errors import InsufficientPrivilege
+        from investigation_service.contracts import JobRequest
+        from investigation_service.postgres_jobs import PostgresJobs
+        from investigation_service.postgres_intake import transaction
+        from unittest.mock import patch
+        from contextlib import contextmanager
+        from uuid import uuid4
+
+        # Keep role creation isolated even if the test database is reused.
+        suffix = uuid4().hex[:10]
+        sql = (Path(__file__).parents[1]/"runtime_roles.sql").read_text().replace("projectx_",f"px{suffix}_")
+        roles = ["identity","intake","worker","jobs_api","indexer"]
+        with connect_database(self.dsn) as db:
+            db.execute(sql,prepare=False)
+        def cleanup():
+            with connect_database(self.dsn) as db:
+                for name in roles:
+                    db.execute(f"DROP OWNED BY px{suffix}_{name}")
+                    db.execute(f"DROP ROLE px{suffix}_{name}")
+        self.addCleanup(cleanup)
+
+        @contextmanager
+        def restricted(dsn):
+            with transaction(dsn) as db:
+                db.execute(f"SET LOCAL ROLE px{suffix}_{role}")
+                yield db
+
+        for role, forbidden in [
+            ("identity","SELECT * FROM projectx.jobs"),
+            ("intake","SELECT * FROM projectx.users"),
+            ("intake","DELETE FROM projectx.github_installation_revocations"),
+            ("jobs_api","UPDATE projectx.jobs SET verdict='reproduced'"),
+            ("worker","UPDATE projectx.jobs SET request='{}'"),
+            ("indexer","DELETE FROM projectx.webhook_deliveries")]:
+            with self.assertRaises(InsufficientPrivilege), restricted(self.dsn) as db:
+                db.execute(forbidden)
+        role="identity"
+        with restricted(self.dsn) as db:
+            row=db.execute("""INSERT INTO projectx.users(github_id,login,name,email,avatar_url)
+                VALUES (100,'login',NULL,NULL,NULL) ON CONFLICT(github_id) DO UPDATE SET
+                login=excluded.login,name=excluded.name,email=excluded.email,avatar_url=excluded.avatar_url,
+                updated_at=now() RETURNING id""").fetchone()
+            self.assertEqual(str(row["id"]),self.owner)
+        with patch("investigation_service.postgres_intake.transaction",restricted):
+            role="intake"
+            self.assertTrue(self.send()[1])
+            self.assertEqual(len(self.inbox.list(self.owner)),1)
+        with patch("investigation_service.postgres_jobs.transaction",restricted):
+            role="jobs_api"
+            queue=self.queue()
+            job,_=queue.create(self.owner,"restricted",JobRequest(fixture="payment-python"))
+            role="worker"
+            job_id,token,_=queue.claim()
+            digest=queue.artifacts.put({"verdict":"inconclusive"})
+            queue.finish(job_id,token,verdict="inconclusive",artifact_sha256=digest)
+            role="jobs_api"
+            self.assertEqual(queue.get(self.owner,job.id).status,"completed")
+            self.assertEqual(len(queue.events(self.owner,job.id)),3)

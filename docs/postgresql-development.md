@@ -81,3 +81,17 @@ For private development only, the worker selects `PROJECTX_PERSISTENCE=postgres`
 ## Private API and indexing
 
 Select `PROJECTX_PERSISTENCE=postgres` with `PROJECTX_INTAKE_DATABASE_URL` in FastAPI. For private fixture development only, this login additionally needs the API grants. The separate operator indexer uses `PROJECTX_INDEX_DATABASE_URL`. Use one new private PROJECTX_SERVICE_ROOT per deployment, shared by the API, indexer and worker on the same host. The .postgres-storage marker prevents accidental SQLite reuse or cleanup. Keep legacy roots separate. PostgreSQL hosted intake disables context and job access. Use the dedicated operator workflow for static source acquisition.
+
+## Restricted runtime identities
+
+On a fresh dedicated development project, apply migrations first. As the database administrator run `psql -X --single-transaction -v ON_ERROR_STOP=1 -f database/runtime_roles.sql` with the target supplied privately through libpq configuration. The script creates five NOLOGIN roles once. Name conflicts should be inspected before proceeding. No passwords are stored. Create separate non-owner LOGIN users using private administrative tooling. Grant membership as follows.
+
+| Process | Membership | Variable |
+| --- | --- | --- |
+| OAuth web | projectx_identity | PROJECTX_IDENTITY_DATABASE_URL |
+| Hosted private intake | projectx_intake | PROJECTX_INTAKE_DATABASE_URL |
+| Private development API | projectx_intake and projectx_jobs_api | PROJECTX_INTAKE_DATABASE_URL |
+| Offline static indexer | projectx_indexer | PROJECTX_INDEX_DATABASE_URL |
+| Private trusted worker | projectx_worker | PROJECTX_WORKER_DATABASE_URL |
+
+Do not give hosted intake the private API role. Do not reuse a migration login, grant role administration, or expose the projectx schema through a public data API. Database permissions separate processes. Owner isolation within each service remains enforced in application queries. Use trusted direct or session connections. Keep the migration URL outside both application processes.

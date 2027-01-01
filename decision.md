@@ -808,3 +808,9 @@ Real PostgreSQL 17 tests race six submissions and claims, simulate expiry and st
 FastAPI selects the PostgreSQL inbox, pinned index and job adapters as a group, with explicit legacy selection by default. Preflight reads the expected schema. Unknown backends, missing DSNs and mismatched storage roots fail closed. The hosted SQL intake permits inbox operations only. Index publication checks immutable PR coordinates and rechecks the grant under the revocation lock. Reads require current authorization and verify the artifact digest and revision.
 
 Mixing SQLite and PostgreSQL references could let legacy orphan cleanup delete live SQL evidence. A separate marked root prevents that failure and preserves rollback. A database transaction never spans GitHub acquisition or artifact reads/writes. Orphans are possible until SQL-aware retention is added. PostgreSQL 17 tests verified signed HTTP delivery, tamper rejection, application restart, job API persistence, intake-only refusal, wrong owner, wrong revision and revocation of indexed context. The existing service suite passed with one opt-in skip.
+
+## ADR-074 — Split database privileges by process
+
+Use five non-login roles for identity, webhook intake, private job API, offline index publication and worker completion. Bootstrap separately from schema migration because managed operators may delegate role administration independently. Unique runtime logins inherit only their process grants. A single application superuser would let a webhook process alter evidence or clear revocations. The service still owns row-level authorization.
+
+On PostgreSQL 17 the restricted role test performed a real identity upsert, intake/read, submission, claim, artifact completion and event read. PostgreSQL rejected intake reads of user profiles, tombstone deletion, API verdict changes, worker request changes, indexer deletion and login access to jobs. No role was provisioned in a remote account.
