@@ -34,3 +34,31 @@ test("hosted grant accepts only the approved repo/install and a Mongo owner ID",
   assert.deepEqual(JSON.parse(hostedEnvironments({...valid,PROJECTX_GITHUB_GRANTS:JSON.stringify([grant])}).intake.PROJECTX_GITHUB_GRANTS),[grant]);
   assert.throws(()=>hostedEnvironments({...valid,PROJECTX_GITHUB_GRANTS:JSON.stringify([{...grant,repository:"another/repo"}])}),/PROJECTX_GITHUB_GRANTS/);
 });
+
+test("SQL acceptance separates database credentials and requires TLS and exact UUID grant",()=>{
+  const grant={installation_id:199373975,repository_id:1261334991,repository:"keshav-const/ProjectX",
+               owner:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
+  const sql={...valid,MONGO_URI:undefined,PROJECTX_PERSISTENCE:"postgres",
+    PROJECTX_IDENTITY_DATABASE_URL:"postgresql://identity:one@db.invalid/postgres?sslmode=verify-full",
+    PROJECTX_INTAKE_DATABASE_URL:"postgresql://intake:two@db.invalid/postgres?sslmode=verify-full",
+    PROJECTX_GITHUB_GRANTS:JSON.stringify([grant]),PROJECTX_WORKER_DATABASE_URL:"never-forward",
+    PROJECTX_MIGRATION_DATABASE_URL:"never-forward"};
+  const {web,intake}=hostedEnvironments(sql);
+  assert.equal(web.PROJECTX_IDENTITY_DATABASE_URL,sql.PROJECTX_IDENTITY_DATABASE_URL);
+  assert.equal(intake.PROJECTX_INTAKE_DATABASE_URL,sql.PROJECTX_INTAKE_DATABASE_URL);
+  assert.equal(intake.PROJECTX_IDENTITY_DATABASE_URL,undefined);
+  assert.equal(web.PROJECTX_INTAKE_DATABASE_URL,undefined);
+  assert.equal(intake.PROJECTX_INTAKE_ONLY,"1");
+  for(const child of [web,intake]){
+    assert.equal(child.PROJECTX_PERSISTENCE,"postgres");
+    for(const name of ["MONGO_URI","PROJECTX_WORKER_DATABASE_URL","PROJECTX_MIGRATION_DATABASE_URL"])
+      assert.equal(child[name],undefined);
+  }
+  for(const patch of [
+    {PROJECTX_PERSISTENCE:"unknown"},{MONGO_URI:valid.MONGO_URI},
+    {PROJECTX_GITHUB_GRANTS:JSON.stringify([{...grant,owner:"a".repeat(24)}])},
+    {PROJECTX_IDENTITY_DATABASE_URL:sql.PROJECTX_INTAKE_DATABASE_URL},
+    {PROJECTX_INTAKE_DATABASE_URL:sql.PROJECTX_INTAKE_DATABASE_URL.replace("verify-full","disable")},
+    {PROJECTX_IDENTITY_DATABASE_URL:sql.PROJECTX_IDENTITY_DATABASE_URL.replace("db.invalid","other.invalid")},
+  ])assert.throws(()=>hostedEnvironments({...sql,...patch}),/Invalid or missing setting/);
+});

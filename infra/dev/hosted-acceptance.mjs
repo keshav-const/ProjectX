@@ -26,14 +26,45 @@ export function hostedEnvironments(env) {
   for(const [name,value] of [["AUTH_SECRET",auth],["PROJECTX_SERVICE_SECRET",service],["PROJECTX_GITHUB_WEBHOOK_SECRET",webhook]])
     if(Buffer.byteLength(value)<32) invalid(name);
   if(new Set([auth,service,webhook]).size!==3) invalid("distinct signing secrets");
-  const mongo=required(env,"MONGO_URI");
-  try{
-    const url=new URL(mongo);
-    if(url.protocol!=="mongodb+srv:" || !url.username || !url.password || url.pathname!=="/projectx_phase3_dev" || url.hash ||
-      [...url.searchParams].some(([k,v])=>/^(tls|ssl)$/i.test(k)&&v.toLowerCase()==="false" ||
-        /^(tlsAllowInvalidCertificates|tlsAllowInvalidHostnames|tlsInsecure)$/i.test(k)&&v.toLowerCase()==="true"))
-      invalid("MONGO_URI");
-  }catch{invalid("MONGO_URI");}
+  const backend=env.PROJECTX_PERSISTENCE ?? "legacy";
+  if(!["legacy","postgres"].includes(backend)) invalid("PROJECTX_PERSISTENCE");
+  const postgres=backend==="postgres";
+  const webDB={}, intakeDB={};
+  if(postgres){
+    if(env.MONGO_URI || env.MONGODB_URI) invalid("mixed database profiles");
+    const validate=(name)=>{
+      const value=required(env,name);
+      try {
+        const url=new URL(value);
+        if(!["postgresql:","postgres:"].includes(url.protocol) || !url.username || !url.password ||
+           !/^[a-z0-9.-]+$/i.test(url.hostname) || !/^\/[a-z0-9_-]+$/i.test(url.pathname) ||
+           url.hash || url.search!=="?sslmode=verify-full") invalid(name);
+        decodeURIComponent(url.username);
+        decodeURIComponent(url.password);
+        return url;
+      } catch { invalid(name); }
+    };
+    const login=validate("PROJECTX_IDENTITY_DATABASE_URL");
+    const intake=validate("PROJECTX_INTAKE_DATABASE_URL");
+    if(login.host!==intake.host || login.pathname!==intake.pathname ||
+       decodeURIComponent(login.username)===decodeURIComponent(intake.username) ||
+       decodeURIComponent(login.password)===decodeURIComponent(intake.password)) invalid("distinct SQL logins on same database");
+    webDB.PROJECTX_IDENTITY_DATABASE_URL=login.href;
+    intakeDB.PROJECTX_INTAKE_DATABASE_URL=intake.href;
+    intakeDB.PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt";
+  } else {
+    if(env.PROJECTX_IDENTITY_DATABASE_URL || env.PROJECTX_INTAKE_DATABASE_URL) invalid("PROJECTX_PERSISTENCE");
+    const mongo=required(env,"MONGO_URI");
+    try{
+      const url=new URL(mongo);
+      if(url.protocol!=="mongodb+srv:" || !url.username || !url.password || url.pathname!=="/projectx_phase3_dev" || url.hash ||
+        [...url.searchParams].some(([k,v])=>/^(tls|ssl)$/i.test(k)&&v.toLowerCase()==="false" ||
+          /^(tlsAllowInvalidCertificates|tlsAllowInvalidHostnames|tlsInsecure)$/i.test(k)&&v.toLowerCase()==="true"))
+        invalid("MONGO_URI");
+    }catch{invalid("MONGO_URI");}
+    webDB.MONGO_URI=mongo;
+  }
+  const ownerPattern=postgres ? /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/ : /^[a-f0-9]{24}$/;
   let grants;
   try {
     grants=JSON.parse(env.PROJECTX_GITHUB_GRANTS??"[]");
@@ -41,7 +72,7 @@ export function hostedEnvironments(env) {
     for(const grant of grants) {
       if(!grant || Object.keys(grant).length!==4 || grant.installation_id!==199373975 ||
          grant.repository_id!==1261334991 || grant.repository!=="keshav-const/ProjectX" ||
-         typeof grant.owner!=="string" || !/^[a-f0-9]{24}$/.test(grant.owner))
+         typeof grant.owner!=="string" || !ownerPattern.test(grant.owner))
         invalid("PROJECTX_GITHUB_GRANTS");
     }
   } catch { invalid("PROJECTX_GITHUB_GRANTS"); }
@@ -51,10 +82,10 @@ export function hostedEnvironments(env) {
     web: {...common,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",HOSTNAME:"0.0.0.0",PORT:String(port),
       AUTH_URL:origin,AUTH_TRUST_HOST:"true",AUTH_SECRET:auth,
       AUTH_GITHUB_ID:required(env,"AUTH_GITHUB_ID"),AUTH_GITHUB_SECRET:required(env,"AUTH_GITHUB_SECRET"),
-      MONGO_URI:mongo,PROJECTX_HOSTED_ACCEPTANCE:"1",PROJECTX_ACCEPTANCE_OWNER_GITHUB_ID:id,
+      ...webDB,PROJECTX_PERSISTENCE:backend,PROJECTX_HOSTED_ACCEPTANCE:"1",PROJECTX_ACCEPTANCE_OWNER_GITHUB_ID:id,
       PROJECTX_WEB_ORIGIN:origin,PROJECTX_SERVICE_URL:INTERNAL_URL,PROJECTX_SERVICE_SECRET:service,
       PROJECTX_GITHUB_WEBHOOK_SECRET:webhook},
-    intake: {...common,PYTHONUNBUFFERED:"1",PROJECTX_INTAKE_ONLY:"1",PROJECTX_SERVICE_ROOT:STATE_ROOT,
+    intake: {...common,...intakeDB,PROJECTX_PERSISTENCE:backend,PYTHONUNBUFFERED:"1",PROJECTX_INTAKE_ONLY:"1",PROJECTX_SERVICE_ROOT:postgres ? STATE_ROOT+"/postgres" : STATE_ROOT,
       PROJECTX_SERVICE_SECRET:service,PROJECTX_GITHUB_WEBHOOK_SECRET:webhook,PROJECTX_GITHUB_GRANTS:JSON.stringify(grants)},
   };
 }

@@ -814,3 +814,9 @@ Mixing SQLite and PostgreSQL references could let legacy orphan cleanup delete l
 Use five non-login roles for identity, webhook intake, private job API, offline index publication and worker completion. Bootstrap separately from schema migration because managed operators may delegate role administration independently. Unique runtime logins inherit only their process grants. A single application superuser would let a webhook process alter evidence or clear revocations. The service still owns row-level authorization.
 
 On PostgreSQL 17 the restricted role test performed a real identity upsert, intake/read, submission, claim, artifact completion and event read. PostgreSQL rejected intake reads of user profiles, tombstone deletion, API verdict changes, worker request changes, indexer deletion and login access to jobs. No role was provisioned in a remote account.
+
+## ADR-075 — Operate the owner-only hosted intake with two SQL credentials
+
+The supervisor forwards only the identity login to Next.js and only the inbox login to FastAPI. Require distinct credentials, the same verified TLS target and canonical UUID grants. Keep the migration, worker, provider and App private key outside the acceptance image environment. The legacy profile retains its separate root. A single combined login would give the public web process direct write access to webhook and revocation tables. The separate owner-approved SQL grant prevents a configuration-only repository reassignment.
+
+The production Next.js build with a private FastAPI process passed the PostgreSQL 17 loopback integration using restricted login roles, seeded encrypted Auth.js cookies, owner proof, legacy cookie rejection, blocked job creation, public signed ingress and authenticated deduplicated inbox. No live consent, external webhook, managed TLS endpoint or deployed SQL container has been tested. See [hosted setup](docs/phase3-hosted-setup.md).

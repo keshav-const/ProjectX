@@ -17,9 +17,10 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends gosu ca-cer
  && useradd -m -u 10001 -g 10001 projectx \
  && mkdir -p /var/lib/projectx
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
-COPY requirements-service.txt ./
-RUN pip install --no-cache-dir -r requirements-service.txt
+COPY requirements-service.txt requirements-postgres.txt ./
+RUN pip install --no-cache-dir -r requirements-service.txt -r requirements-postgres.txt
 COPY --from=web --chown=projectx:projectx /build/.next/standalone/ /app/
+COPY --chown=projectx:projectx database/__init__.py database/migrate.py /app/database/
 COPY --chown=projectx:projectx investigator /app/investigator
 COPY --chown=projectx:projectx investigation_service /app/investigation_service
 COPY --chown=projectx:projectx infra/dev/hosted-acceptance.mjs /app/infra/dev/hosted-acceptance.mjs

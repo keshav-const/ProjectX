@@ -9,6 +9,9 @@ on:
       - "lib/postgresIdentityStore.ts"
       - "lib/identityPersistence.ts"
       - "tests/postgres-identity.test.mjs"
+      - "tests/e2e/postgres.mjs"
+      - "infra/dev/hosted-acceptance.mjs"
+      - "auth.ts"
       - "package*.json"
       - "requirements-postgres.txt"
       - ".github/workflows/postgres-validation.yml"
@@ -69,3 +72,13 @@ jobs:
           npm ci --ignore-scripts
           PROJECTX_MIGRATION_DATABASE_URL="$PROJECTX_TEST_DATABASE_URL" /tmp/projectx-postgres-venv/bin/python -m database.migrate
           node --test tests/postgres-identity.test.mjs
+
+      - name: Verify production HTTP with restricted logins on PostgreSQL 17
+        if: matrix.postgres == '17'
+        env:
+          PROJECTX_TEST_DATABASE_URL: postgresql://projectx_test:disposable-ci-only-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/projectx_test?sslmode=disable
+          PROJECTX_TEST_PYTHON: /tmp/projectx-postgres-venv/bin/python
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm run build
+          node tests/e2e/postgres.mjs

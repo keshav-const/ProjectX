@@ -14,6 +14,8 @@ on:
       - "lib/**"
       - "investigation_service/**"
       - "requirements-service.txt"
+      - "requirements-postgres.txt"
+      - "database/migrate.py"
       - "package*.json"
 permissions: {}
 concurrency:
