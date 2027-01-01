@@ -73,3 +73,19 @@ The first invocation stops at `awaiting_review`, with no execution. The latter t
 - Benchmark against a non-agent baseline in Milestone 5; no precision, cost savings or production accuracy claims until measured.
 
 Offline planner tests and real trusted fixture demos require no new owner credentials. Follow-up tests use synthetic reports rather than a real second generated witness.
+
+## Offline validation checkpoint
+
+On the feature branch, all five incremental planner workflows passed: [context](https://github.com/keshav-const/ProjectX/actions/runs/53110022464), [proposal](https://github.com/keshav-const/ProjectX/actions/runs/53110205006), [model boundary](https://github.com/keshav-const/ProjectX/actions/runs/53110484656), [evidence](https://github.com/keshav-const/ProjectX/actions/runs/53110768681), [shared session budget](https://github.com/keshav-const/ProjectX/actions/runs/53111167205). The last workflow tested commit `4bb01abe379f28db021f99e6f1507f83e6b58785` without owner credentials.
+
+Local regression results on that same tree:
+
+| Suite | Passed | Skipped |
+|---|---:|---:|
+| Phase 4 planner | 23 | 0 |
+| Node application | 37 | 0 |
+| Investigation service | 33 | 1 |
+| Investigator | 56 | 11 |
+| Total | 149 | 12 |
+
+TypeScript typecheck also passed. Skipped opt-in live tests were not treated as passing. Both standalone trusted fixture demos were rerun on the final implementation: 2/2 known-good passes and 2/2 suspect assertion failures each, verdict `reproduced`; no live LLM, arbitrary repository or generated witness execution. This is an offline development checkpoint, not completion of production acceptance.
