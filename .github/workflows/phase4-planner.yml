@@ -1,0 +1,43 @@
+name: Phase 4 offline planner validation
+on:
+  push:
+    branches: [projectx-v2]
+    paths:
+      - "investigation_planner/**"
+      - "investigation_service/repo_index.py"
+      - "investigation_service/parse_typescript.mjs"
+      - "investigation_service/github_source.py"
+      - "investigator/**"
+      - "requirements-service.txt"
+      - "package*.json"
+      - ".github/workflows/phase4-planner.yml"
+permissions: {}
+concurrency:
+  group: phase4-planner
+  cancel-in-progress: true
+jobs:
+  credential-free-planner:
+    if: github.repository == 'keshav-const/ProjectX' && github.ref == 'refs/heads/projectx-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact public source without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+      - name: Install static TypeScript parser
+        run: npm ci --ignore-scripts
+      - name: Install Python service dependencies
+        run: |
+          python3 -m venv /tmp/projectx-phase4-venv
+          /tmp/projectx-phase4-venv/bin/python -m pip install -r requirements-service.txt
+      - name: Verify offline planner policy
+        run: /tmp/projectx-phase4-venv/bin/python -m unittest discover -s investigation_planner/tests -v
