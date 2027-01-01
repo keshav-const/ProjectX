@@ -4,6 +4,10 @@ on:
     branches: [projectx-v2]
     paths:
       - "database/**"
+      - "lib/postgresIdentityStore.ts"
+      - "lib/identityPersistence.ts"
+      - "tests/postgres-identity.test.mjs"
+      - "package*.json"
       - "requirements-postgres.txt"
       - ".github/workflows/postgres-validation.yml"
 permissions: {}
@@ -52,3 +56,14 @@ jobs:
           # The password belongs only to this disposable, runner-local DB.
           PROJECTX_TEST_DATABASE_URL: postgresql://projectx_test:disposable-ci-only-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/projectx_test?sslmode=disable
         run: /tmp/projectx-postgres-venv/bin/python -m unittest discover -s database/tests -v
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+      - name: Verify concurrent identity resolution on the migrated database
+        env:
+          PROJECTX_TEST_DATABASE_URL: postgresql://projectx_test:disposable-ci-only-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/projectx_test?sslmode=disable
+        run: |
+          npm ci --ignore-scripts
+          PROJECTX_MIGRATION_DATABASE_URL="$PROJECTX_TEST_DATABASE_URL" /tmp/projectx-postgres-venv/bin/python -m database.migrate
+          node --test tests/postgres-identity.test.mjs

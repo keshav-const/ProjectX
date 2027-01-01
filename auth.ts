@@ -34,9 +34,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.githubId = id;
         token.githubAccessToken = account.access_token;
         delete token.userId;
+        token.identityBackend = process.env.PROJECTX_PERSISTENCE ?? "legacy";
         (token as Record<string, unknown>).privateAccess = (account.scope ?? "").split(/[\s,]+/).includes("repo");
       }
       if (hostedAcceptance() && !githubIdentityAllowed(token.githubId)) return null;
+      // A cookie from a different persistence profile cannot establish ownership.
+      const backend = process.env.PROJECTX_PERSISTENCE ?? "legacy";
+      if ((token.identityBackend ?? "legacy") !== backend) return null;
+      if (backend === "postgres" && token.userId && !identityStore.isOwnerId(token.userId)) return null;
       if (profile) {
         const p = profile as {
           login?: string; avatar_url?: string; email?: string | null; name?: string | null;

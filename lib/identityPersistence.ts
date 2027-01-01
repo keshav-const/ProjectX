@@ -1,10 +1,9 @@
-// Server-side composition root. When the PostgreSQL implementation passes
-// its migration and integration gates, swap the adapter here, not OAuth.
+import { postgresIdentityStore } from "@/lib/postgresIdentityStore";
 import { connectMongo } from "@/lib/mongo";
 import { User } from "@/models/User";
 import { createMongoIdentityStore } from "@/lib/mongoIdentityStore";
 
-export const identityStore = createMongoIdentityStore({
+const mongoIdentityStore = createMongoIdentityStore({
   async initialize() {
     await connectMongo();
     await User.init(); // ensure unique githubId index before concurrent upserts
@@ -32,3 +31,13 @@ export const identityStore = createMongoIdentityStore({
     };
   },
 });
+
+function selectIdentityStore() {
+  const backend = process.env.PROJECTX_PERSISTENCE ?? "legacy";
+  if (backend === "legacy") return mongoIdentityStore;
+  if (backend === "postgres" && process.env.PROJECTX_HOSTED_ACCEPTANCE === "1")
+    return postgresIdentityStore;
+  throw new Error("Unsupported identity persistence profile");
+}
+
+export const identityStore = selectIdentityStore();
