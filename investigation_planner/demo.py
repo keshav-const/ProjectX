@@ -5,6 +5,7 @@ There is no input path, arbitrary repository, supplied source, or generated
 witness execution. Without explicit approval, stop before the engine.
 """
 import argparse
+from contextlib import contextmanager
 import asyncio
 from dataclasses import asdict
 import json
@@ -50,7 +51,8 @@ class FixtureReplay:
         return ModelReply(json.dumps(result),500,200)
 
 
-def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
+@contextmanager
+def fixture_repository(fixture):
     filename,good,bad,witness,runtime,test_id,witness_name = FIXTURES[fixture]
     with tempfile.TemporaryDirectory(prefix="projectx-phase4-fixture-") as folder:
         root=Path(folder);repo=root/"repo";repo.mkdir()
@@ -74,6 +76,12 @@ def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
             contents=git("show",f"HEAD:{filename}").decode("utf-8")
             return SourceSnapshot("projectx/phase4-fixture",commit,tree,(SourceFile(filename,blob,contents),),0)
         context=build_context(snapshot(good),snapshot(bad),"Duplicate payment total records")
+        yield context,repo,root/witness_name
+
+
+def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
+    _,_,_,witness,runtime,test_id,_ = FIXTURES[fixture]
+    with fixture_repository(fixture) as (context,repo,path):
         outcome=asyncio.run(plan(context,FixtureReplay(context,runtime,test_id)))
         if outcome.status!="planned" or outcome.proposal is None:
             raise RuntimeError("Trusted fixture planning did not produce a proposal")
@@ -88,7 +96,7 @@ def run_demo(fixture="payment-python", *, approve_trusted_fixture=False):
         witness_bytes=witness.encode("utf-8")
         binding=bind_review(context,proposal,0,witness_bytes,runtime,test_id,
                             approved=True,repeats=2,timeout_seconds=15.0)
-        path=root/witness_name;path.write_bytes(witness_bytes)
+        path.write_bytes(witness_bytes)
         report=investigate(repo,binding.known_good_commit,binding.suspect_commit,path,
                            test_id,repeats=binding.repeats,timeout=binding.timeout_seconds,
                            trust_local_code=True,runtime_name=runtime)

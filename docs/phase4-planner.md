@@ -89,3 +89,7 @@ Local regression results on that same tree:
 | Total | 149 | 12 |
 
 TypeScript typecheck also passed. Skipped opt-in live tests were not treated as passing. Both standalone trusted fixture demos were rerun on the final implementation: 2/2 known-good passes and 2/2 suspect assertion failures each, verdict `reproduced`; no live LLM, arbitrary repository or generated witness execution. This is an offline development checkpoint, not completion of production acceptance.
+
+## Operator-only synthetic model check
+
+Set OPENAI_API_KEY and PROJECTX_PHASE4_MODEL privately in the operator environment only. Each invocation of `python -m investigation_planner.provider_check --fixture payment-python --allow-synthetic-source` permits one potentially billable call. Substitute payment-typescript for the other fixture. The only source sent is the selected repository-owned synthetic payment example. No GitHub credentials are required. Use a model supporting the configured structured response format. Exit 0 means a locally valid proposal cited the expected suspect symbol and runtime. Exit 1 covers other model outcomes, including abstention. Exit 2 indicates a setup or command failure. Record provider/model version, aggregate counts and usage separately. No live invocation was made during implementation. A passing result establishes neither causal accuracy nor execution safety.
