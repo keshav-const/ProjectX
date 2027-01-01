@@ -30,13 +30,6 @@ python -m unittest discover -s investigation_planner/tests -v
 
 All tests use synthetic source; no GitHub/DB/model credentials. Dedicated Phase 4 CI tests the exact public feature-branch commit.
 
-## Next steps
-
-- Strict proposal and witness-specification validation against offered citations, no shell/code/tool fields or model verdict.
-- Explicit opt-in model adapter, budget/deadline and retry control; synthetic transport tests before any live provider use.
-- Review/approval manifest and deterministic evidence correlation; closed-loop trusted fixture demo only.
-- Live model validation and hosted persistence/execution only after the relevant operator/security gates.
-
 ## Step 2 — Structured proposal and witness specification
 
 The model output is a strict Pydantic `phase4-plan-1` JSON object: context digest, at most three hypotheses or an explicit abstention, each with a short explanation, two to four citation IDs covering both revisions and a descriptive witness specification. Witness fields are runtime, existing fixed test selector, suspect target citation, scenario, and expected behavior on each side. It **cannot supply executable code, paths, shell commands, dependency installation, tool access or a verdict**. The local validator checks all bounds (including a 16 KiB raw output limit), rejects unknown/duplicate JSON keys, binds the response to the exact context digest, rejects invented/duplicate citations, requires both revision roles, checks target and runtime and validates the existing narrow test-selector contract. The backend—not the model—resolves citation IDs to original path/line/symbol/blob identity. Text may still be malicious or false, so a schema-valid plan is merely a proposal, never permission to execute.
@@ -64,3 +57,19 @@ python -m investigation_planner.demo --fixture payment-typescript --approve-trus
 ```
 
 The first invocation stops at `awaiting_review`, with no execution. The latter two create new temporary Git repositories from *only* the repository-owned synthetic source constants, build context from their exact commit/tree/blob IDs, validate a **scripted** model proposal, bind explicit review of the compiled-in witness and run the existing engine with two attempts per side. The real observations show two passes on the known-good and two identical assertion failures on the suspect for each fixture, giving `reproduced`. Only the fixed original witness is ever executed; model scenario prose is not code. The demo emits metadata/counts and destroys the temporary repository, without retaining secrets or raw logs. It proves a closed path for trusted fixtures, **not** live LLM usefulness, arbitrary repository execution, production sandbox security, or root cause. No queue or hosted endpoint has been modified.
+
+
+## Step 5 — Bounded feedback and follow-up
+
+`PlanningSession` shares one absolute monotonic deadline, attempt cap and cumulative reported token budget across the initial pass and at most one evidence-guided follow-up. It independently correlates the reviewed report and rejects a binding from a different proposal/session. A reproduced witness stops further calls; an inconclusive or not-reproduced witness may trigger a new proposal only when sufficient budget remains. Send aggregate counts and validated previous hypothesis as untrusted data; never send raw execution logs. An exactly unchanged witness specification is rejected; changed descriptive prose does not prove a genuinely distinct executable witness. The new proposal requires fresh review and is not executed automatically. Accounting includes the initial call and any metered validation retries. The short in-memory deadline also includes review/execution time: this is intentional for the local development path, not a practical hosted human-review SLA. A future durable session must define active model time versus review wait windows, persist budget/approval transitions transactionally, and recover without repeating calls after unknown usage.
+
+**Alternatives:** Unbounded autonomous loop (cost and unsafe execution); ask model to decide when it reproduced (not evidence); a fresh budget per attempt (allows repeated cost expansion); raw logs in prompts (privacy and injection risk). Use independent feedback and one bounded session instead. Test the feedback path using synthetic engine reports, including not-reproduced, inconclusive, successful reproduction, session mismatch, exhausted budget, unchanged specification and expired deadline. The real fixture demos only use compiled-in witnesses, not generated tests.
+
+## Remaining acceptance gates
+
+- Opt-in live model tests with operator-approved source egress, supported model, real usage and quality evaluation.
+- General witness generation, review and independently approved isolation policy; no generated witness is executed by this implementation.
+- PostgreSQL runtime adapters/roles, actual GitHub OAuth and HTTPS webhook acceptance, durable authenticated approval and session accounting, deployed evidence provenance, quotas and worker security acceptance.
+- Benchmark against a non-agent baseline in Milestone 5; no precision, cost savings or production accuracy claims until measured.
+
+Offline planner tests and real trusted fixture demos require no new owner credentials. Follow-up tests use synthetic reports rather than a real second generated witness.

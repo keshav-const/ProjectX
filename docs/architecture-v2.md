@@ -110,3 +110,32 @@ Public webhook ingress and authenticated browser job operations are separate rou
 ### Production persistence direction
 
 See [persistence roadmap](persistence-roadmap.md): MongoDB and private SQLite remain the current implementation. For a fresh V2 environment the owner approved PostgreSQL with Supabase development and optional later RDS. Provider-neutral SQL migration tooling and the identity, intake/index and fixture queue schema foundation are implemented; see [development guide](postgresql-development.md). The OAuth identity persistence boundary is implemented; SQL runtime adapters, runtime roles, legacy-data decision, live OAuth/webhook and hosted cutover are still pending. RDS PostgreSQL is a managed deployment option, not the database engine decision.
+
+
+## Phase 4 implemented offline planner (development scope)
+
+```mermaid
+flowchart TD
+  A[Two authorized pinned source snapshots] --> B[Static symbol index and bounded lexical retrieval]
+  I[Issue text] --> B
+  B --> C[Immutable citation IDs and context digest]
+  C --> D[Bounded model protocol]
+  D --> E[Local schema and grounding validation]
+  E --> F[Explicit review binding]
+  F --> G[Trusted fixture engine only]
+  G --> H[Independent report correlation and verdict]
+  H -->|Not reproduced or inconclusive; budget remains| D
+  H --> J[Metadata and aggregate evidence]
+```
+
+| Module | Responsibility |
+|---|---|
+| `investigation_planner/context.py` | Verify bounded source snapshots; deterministic issue relevance and citation digests |
+| `investigation_planner/proposal.py` | Validate strict structured proposal, allowed citations, bounded witness specification or abstention |
+| `investigation_planner/model.py` | Provider-independent request limits and metered validation retry |
+| `investigation_planner/openai_provider.py` | Explicit opt-in provider transport; no tools or implicit source egress |
+| `investigation_planner/evidence.py` | Explicit fixture review metadata and deterministic report consistency checks |
+| `investigation_planner/session.py` | One in-memory initial/follow-up planning budget; aggregate feedback only |
+| `investigation_planner/demo.py` | Scripted model plus actual trusted synthetic Git fixture execution |
+
+A model response is a hypothesis, not evidence. The planner generates descriptions, not executable source. The demo wires original compiled-in witnesses to the existing local investigator after explicit review. The session is an in-process component and has no API route or persistent state; follow-up is unit-tested with synthetic reports. The real provider has not been called. See [planner runbook](phase4-planner.md) for the boundaries and operational gates. PostgreSQL runtime, authenticated approval, real OAuth and webhook delivery, and untrusted execution approval remain pending.

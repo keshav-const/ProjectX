@@ -46,13 +46,18 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 
 See [service runbook](phase3-service.md), [validation evidence](phase3-validation.md) and [live setup](phase3-live-setup.md). No arbitrary repository/witness execution, external deployment or automatic AI generation.
 
-## Milestone 4 — Applied AI investigation loop
+## Milestone 4 — Applied AI investigation loop (offline development checkpoint)
 
-- LLM converts issue and code context into explicit hypothesis and bounded witness specification.
-- Verify cited paths, lines and identifiers against immutable snapshots.
-- Human approval before execution unless sandbox policy explicitly permits; run witness against both refs, deterministic evaluator sets verdict.
-- Retry using observed feedback under strict token/time/attempt budget.
-- Compare agent results with baseline; never inflate confidence or claim root cause merely from test failure.
+- [x] Retrieve bounded issue-relevant source context and immutable citations for both explicitly selected revisions.
+- [x] Strictly validate structured hypotheses, abstention, citations and data-only witness specification.
+- [x] Provider interface, opt-in bounded OpenAI transport and metered-request budget; scripted responses and mock HTTP tests.
+- [x] Local explicit review binding and deterministic correlation; real Git-pinned Python and TypeScript trusted fixture executions, no model-generated code.
+- [x] One evidence-guided follow-up using aggregate observations and shared attempt/token/time budget; synthetic feedback tests.
+- [ ] Actual consented LLM integration and quality/usage acceptance; no live model request yet.
+- [ ] General witness generation and independently approved isolation policy; authenticated durable approval, artifact provenance, queue/runtime integration and PostgreSQL persistence.
+- [ ] Compare with non-agent baseline in Milestone 5, measure false confirmations and do not claim root cause from a failing witness.
+
+See [Phase 4 planner](phase4-planner.md). The offline components are not yet exposed by the hosted API or worker, and none of the remaining Phase 2/3 acceptance gates are waived.
 
 ## Milestone 5 — Evaluation and developer workflow
 
