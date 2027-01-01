@@ -50,3 +50,17 @@ The provider schema is a conservative structural JSON Schema subset; full semant
 The optional `OpenAIPlanner` uses the existing project's Chat Completions API family, strict structured output (`response_format.json_schema`), `store: false`, `max_completion_tokens`, fixed HTTPS endpoint, bounded uncompressed response, no redirects, and a dedicated operator composition with `trust_env=False`. It needs explicit `permit_source_egress=True`, `OPENAI_API_KEY` and an explicitly selected compatible `PROJECTX_PHASE4_MODEL` in the private operator environment. Do not put source, prompts, provider responses or keys in logs or Git. `store:false` is a request option, not a guarantee of zero provider retention; review data policy/access rights before sending repository source. No remote model call has been made. The operator must choose a supported model and approve actual source egress before enabling it; this has not been wired to an API or worker.
 
 References: [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat) and [Chat Completions API](https://developers.openai.com/api/reference/cli/resources/chat/subresources/completions/methods/create).
+
+## Step 4 — Review binding and actual trusted fixture evidence
+
+`evidence.bind_review` requires explicit approval of the chosen proposal, fixture test selector and exact witness bytes. Its digest binds context/plan, hypothesis index, two commit IDs, runtime, witness SHA-256, repeats and timeout. This is a local integrity reference, **not** a signed attestation, authenticated human-approval record or authorization token. It cannot execute anything. `evidence.correlate` accepts only the expected runner/report version and trusted-local mode, checks exact review identities and one observation for each role/attempt, validates failure signatures, independently re-runs the existing deterministic classifier and rejects a mismatching claimed verdict. The feedback digest and aggregate status counts contain no raw execution logs or code. Report integrity is not proof of origin; do not accept caller-uploaded reports as authenticated evidence.
+
+Run the scripted model / real differential fixture demo (no keys):
+
+```sh
+python -m investigation_planner.demo --fixture payment-python
+python -m investigation_planner.demo --fixture payment-python --approve-trusted-fixture
+python -m investigation_planner.demo --fixture payment-typescript --approve-trusted-fixture
+```
+
+The first invocation stops at `awaiting_review`, with no execution. The latter two create new temporary Git repositories from *only* the repository-owned synthetic source constants, build context from their exact commit/tree/blob IDs, validate a **scripted** model proposal, bind explicit review of the compiled-in witness and run the existing engine with two attempts per side. The real observations show two passes on the known-good and two identical assertion failures on the suspect for each fixture, giving `reproduced`. Only the fixed original witness is ever executed; model scenario prose is not code. The demo emits metadata/counts and destroys the temporary repository, without retaining secrets or raw logs. It proves a closed path for trusted fixtures, **not** live LLM usefulness, arbitrary repository execution, production sandbox security, or root cause. No queue or hosted endpoint has been modified.
