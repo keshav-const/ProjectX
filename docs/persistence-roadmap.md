@@ -6,7 +6,7 @@
 - **SQLite** is the embedded relational database used by the V2 private single-host investigation service. It is not the same database as MongoDB.
 - **PostgreSQL** is a relational database engine with transactional SQL, constraints and JSONB. **Amazon RDS for PostgreSQL** is a managed deployment option for that engine, not a different relational model. A managed provider such as RDS, Supabase Postgres or Render Postgres can be chosen independently of schema design and application logic.
 
-## What is actually stored today
+## Legacy profile and migration baseline
 
 | Store | Data and model | Why chosen / constraint |
 | --- | --- | --- |
@@ -34,11 +34,12 @@ The new investigation system has an explicitly relational structure: users own i
 
 A Postgres worker can claim one eligible job with a short transaction, record an attempt and lease/fencing token and append an event. Commit before doing expensive execution, then finish with a conditional match on the token; stale workers cannot overwrite the active attempt. `SKIP LOCKED` is appropriate for a queue claim, not for a consistent analytical read. Retries, cancellation, quotas, indexing and lease reclamation still require application logic. See [PostgreSQL locking](https://www.postgresql.org/docs/current/sql-select.html) and [JSONB](https://www.postgresql.org/docs/18/datatype-json.html).
 
-Initial SQL foundation (added as versioned migrations, **not the active application store**):
+Versioned migrations for the opt-in SQL profile include the following tables.
 
 - `0001`: users, canonical repositories, installation grants (identity and ownership).
 - `0002`: webhook deliveries, revocation tombstones, immutable artifact metadata and owner/pinned revision index references.
-- `0003`: fixture jobs, exact attempt/claim relations, leases and ordered job events.
+- `0003` covers fixture jobs, claim relations, leases and ordered job events.
+- `0004` covers synthetic review manifests, decisions and one-time redemption.
 
 See [PostgreSQL development and deployment](postgresql-development.md) for the real-engine CI and operator instructions. Normalized hypothesis/witness tables, budget accounting, broader repository job requirements and production artifact storage are future changes, not a part of this initial fixture-only schema.
 
@@ -59,10 +60,10 @@ ADR-057 assumed a working legacy identity database and prioritized isolating liv
 | Task | Scope and acceptance |
 | --- | --- |
 | 1. Identity boundary (implemented) | OAuth callbacks and the proof route depend on `IdentityStore`; the current Mongo adapter continues to resolve the same ObjectId. Credential-free regression tests cover upsert racing and negative identity proof. The legacy reviewer and hosted supervisor still have Mongo-specific dependencies. |
-| 2. SQL schema and migrations (initial foundation implemented) | Three versioned SQL files, checksum ledger and real PostgreSQL 16/17 CI. All three migrations and real-engine probes passed on PostgreSQL 16/17 (12 tests on each engine, run 52995520097). Establish restricted runtime roles and adapters in follow-up. |
-| 3. SQL identity adapter | Implement atomic `INSERT ... ON CONFLICT ... RETURNING` preserving the same owner ID across concurrent logins. Test with generated profiles, DB unavailable, wrong-owner pair and duplicate identity; retain Auth.js OAuth and token isolation. Agree on legacy ObjectId mapping and session invalidation before changing owner identity format. |
-| 4. SQL investigation storage | Reproduce SQLite semantics against real PostgreSQL: owner-scoped access, dedup, tombstones, hash collision handling, atomic transitions, claim/fencing/lease expiry, event order and cancellation. Test multiple independent DB connections and competing workers, stale completion, rollback and restart recovery. Never hold a database transaction during sandbox execution. |
-| 5. Reviewer compatibility and hosted profile | Inventory all legacy `users`, `repos` and `analyses` routes and queries. Port them to SQL/JSONB where practical or retain an explicitly separate legacy feature pending migration; do not silently make the reviewer unusable. Update hosted preflight, DB identity proof, grant owner validation, secrets, retention, and runbook together. Validate the production image without owner secrets. |
+| 2. SQL schema and privileges | Four migrations and separate operator bootstrap for five restricted roles. Test migrations on PostgreSQL 16/17. |
+| 3. SQL identity | Atomic upsert and owner proof implemented in the opt-in acceptance profile. A profile change invalidates prior cookies. |
+| 4. SQL investigation storage | Signed event metadata, monotonic revocation, index references, owner-scoped fixture queue, expiry and event fencing, plus durable fixed-fixture reviews. Files remain private on a single host. |
+| 5. Hosted profile | Separate identity and intake logins. Synthetic production HTTP tests exercise authenticated proof and signed public intake. MongoDB reviewer data remains separate. |
 | 6. Real acceptance | Owner provisions only the selected target dev database, hosted intake-only endpoint and separate OAuth App. Verify actual consent, persisted same-owner login twice, exact owner grant, authentic GitHub delivery and dedup, authenticated inbox isolation and durable restart where configured. Run the live App delivery metadata check. Existing real static source acquisition remains accepted. |
 
 The disposable DB test environment may use generated CI-only credentials; no Atlas, RDS or owner OAuth secrets are needed to write or test SQL migrations, services, or deterministic policy code. A real DB engine (not mocked SQL responses) is needed to prove concurrency/constraint semantics. Do not enable an automatic in-memory fallback if the target database is down. No public execution or arbitrary generated witness is authorized by this sequencing change.
@@ -74,4 +75,4 @@ The disposable DB test environment may use generated CI-only credentials; no Atl
 - Test representative SQL workloads, indexes, connection limits, latency and contention; consider a separate job broker only when DB-backed scheduling is insufficient. PostgreSQL alone does not solve multi-host sandbox orchestration, quotas or security isolation.
 - Select managed hosting only when needed; RDS PostgreSQL is one option, not a prerequisite. No new paid service is authorized.
 
-**Current implementation:** MongoDB remains the only configured application identity/reviewer adapter; SQLite remains the investigation store. The PostgreSQL identity, intake and fixture-queue schema foundation is implemented, with real-engine tests and a portable development runbook. The SQL runtime adapters, remote target provisioning, full queue semantics, actual OAuth and actual webhook acceptance are not yet implemented or verified. Until the new hosted profile is tested, the original Mongo-specific runbook is a compatibility path, not a directive to provision a temporary database.
+**Current implementation.** Choose the SQL profile explicitly for a fresh acceptance deployment using the [hosted runbook](phase3-hosted-setup.md). Legacy MongoDB and SQLite are still the defaults. The production reviewer migration, live OAuth, actual GitHub webhook acceptance and distributed scheduling remain outstanding. No owner data has been copied or deleted.

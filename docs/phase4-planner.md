@@ -1,6 +1,6 @@
 # Phase 4 — Applied AI investigation planner (offline development)
 
-The owner has authorized the Phase 4 implementation to proceed while live Phase 3 acceptance remains outstanding. PostgreSQL runtime adapters, roles, actual GitHub OAuth and HTTPS webhooks, production artifact storage, and the independent sandbox-security gate remain separate prerequisites for hosted operation. The current fixture-only API/worker is unchanged. No untrusted repository or generated witness may execute on the application host.
+The owner has authorized the Phase 4 implementation to proceed while live Phase 3 acceptance remains outstanding. Actual GitHub OAuth and HTTPS webhooks, production artifact storage, and the independent sandbox-security gate remain separate prerequisites for hosted operation. The private SQL development API now persists fixed fixture decisions. No untrusted repository or generated witness may execute on the application host.
 
 ## Step 1 — Grounded context
 
@@ -69,7 +69,7 @@ The first invocation stops at `awaiting_review`, with no execution. The latter t
 
 - Opt-in live model tests with operator-approved source egress, supported model, real usage and quality evaluation.
 - General witness generation, review and independently approved isolation policy; no generated witness is executed by this implementation.
-- PostgreSQL runtime adapters/roles, actual GitHub OAuth and HTTPS webhook acceptance, durable authenticated approval and session accounting, deployed evidence provenance, quotas and worker security acceptance.
+- Actual GitHub OAuth and HTTPS webhook acceptance, browser review and durable model session accounting, deployed evidence provenance, quotas and worker security acceptance.
 - Benchmark against a non-agent baseline in Milestone 5; no precision, cost savings or production accuracy claims until measured.
 
 Offline planner tests and real trusted fixture demos require no new owner credentials. Follow-up tests use synthetic reports rather than a real second generated witness.

@@ -101,7 +101,7 @@ flowchart LR
   K --> H
 ```
 
-The API does not invoke a subprocess or accept user-generated source. A job completion is distinct from the evidence verdict. The GitHub App adapter only retrieves authorized immutable source for static analysis, with operator authorization and explicit revision selection; it cannot enqueue execution jobs. The native AST index is selective and syntactic. All persistence is private single-host SQLite/filesystem, not a distributed queue or production artifact service. See [Phase 3 runbook](phase3-service.md).
+The API does not invoke a subprocess or accept user-generated source. A job completion is distinct from the evidence verdict. The GitHub App adapter only retrieves authorized immutable source for static analysis, with operator authorization and explicit revision selection; it cannot enqueue execution jobs. The native AST index is selective and syntactic. The legacy profile uses private single-host SQLite and local artifacts. The SQL profile below also uses local artifact files. See [Phase 3 runbook](phase3-service.md).
 
 ### Phase 3 credential and data lifecycle hardening
 
@@ -109,8 +109,7 @@ Public webhook ingress and authenticated browser job operations are separate rou
 
 ### Production persistence direction
 
-See [persistence roadmap](persistence-roadmap.md): MongoDB and private SQLite remain the current implementation. For a fresh V2 environment the owner approved PostgreSQL with Supabase development and optional later RDS. Provider-neutral SQL migration tooling and the identity, intake/index and fixture queue schema foundation are implemented; see [development guide](postgresql-development.md). The OAuth identity persistence boundary is implemented; SQL runtime adapters, runtime roles, legacy-data decision, live OAuth/webhook and hosted cutover are still pending. RDS PostgreSQL is a managed deployment option, not the database engine decision.
-
+The opt-in PostgreSQL profile uses a separate login per process. Auth.js upserts users by immutable GitHub ID. The hosted supervisor exposes the private inbox on loopback with execution disabled. Private development adds SQL jobs, fenced attempts, cursor events and operator indexes. The queue commits before execution. The filesystem remains the private artifact store. A storage marker protects SQL references from legacy SQLite cleanup. The [development guide](postgresql-development.md) covers configuration and [persistence roadmap](persistence-roadmap.md) records remaining cutover work.
 
 ## Phase 4 implemented offline planner (development scope)
 
@@ -138,4 +137,4 @@ flowchart TD
 | `investigation_planner/session.py` | One in-memory initial/follow-up planning budget; aggregate feedback only |
 | `investigation_planner/demo.py` | Scripted model plus actual trusted synthetic Git fixture execution |
 
-A model response is a hypothesis, not evidence. The planner generates descriptions, not executable source. The demo wires original compiled-in witnesses to the existing local investigator after explicit review. The session is an in-process component and has no API route or persistent state; follow-up is unit-tested with synthetic reports. The real provider has not been called. See [planner runbook](phase4-planner.md) for the boundaries and operational gates. PostgreSQL runtime, authenticated approval, real OAuth and webhook delivery, and untrusted execution approval remain pending.
+A model response is a hypothesis, not evidence. The planner generates descriptions, not executable source. The demo wires original compiled-in witnesses to the existing local investigator after explicit review. The session is an in-process component and has no API route or persistent state; follow-up is unit-tested with synthetic reports. The real provider has not been called. See [planner runbook](phase4-planner.md) for the boundaries and operational gates. The private PostgreSQL API persists decisions on fixed fixture manifests. An operator consumes an approval once, after checking that the exact preview is unchanged. Browser approval, durable model budget tracking, real OAuth and webhook delivery, and untrusted execution approval remain pending.

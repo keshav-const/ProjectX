@@ -2,12 +2,12 @@
 
 ## Decision and boundaries
 
-The owner approved PostgreSQL as the V2 target, with Supabase for shared development and RDS PostgreSQL as a possible later production deployment. Native local PostgreSQL and disposable CI PostgreSQL are equivalent engine targets for our standard SQL. No external database has been created or connected; the existing Mongo/SQLite paths remain active. No hosted execution is authorized.
+The owner approved PostgreSQL as the V2 target, with Supabase for shared development and RDS PostgreSQL as a possible later production deployment. Native local PostgreSQL and disposable CI PostgreSQL are equivalent engine targets for our standard SQL. The opt-in SQL runtime is tested on disposable PostgreSQL. No external database has been provisioned. Legacy MongoDB and SQLite remain the defaults. No hosted execution is authorized.
 
 - Use PostgreSQL 16 or newer, starting with a 16/17 CI matrix. Verify the managed instance's actual major version before connecting.
 - Keep ProjectX tables in the private, explicitly qualified `projectx` schema. No Supabase Auth, PostgREST, public API schema, custom extensions, RDS-specific SQL, hosted-only triggers or proprietary database SDKs. Auth.js remains the identity provider integration.
 - Use native PostgreSQL drivers, parameterized queries and checked-in SQL migrations. A thin adapter preserves existing TypeScript/Python boundary contracts; do not make ORM-generated schema the only migration source.
-- Separate migration credentials (DDL) from the future runtime credentials (only required DML on specific tables and sequences). The current foundation does not yet provision the application roles, expose data through a browser, or enable PostgreSQL-backed authentication.
+- Separate migration credentials from the restricted runtime roles below. Apply grants after the schema migrations.
 
 | Environment | Purpose | Notes |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Install the **separate** opt-in migration dependency into a Python environment:
 ```sh
 python -m venv .venv-postgres
 source .venv-postgres/bin/activate
-python -m pip install -r requirements-postgres.txt
+python -m pip install -r requirements-postgres.txt -r requirements-service.txt
 ```
 
 For a disposable local DB, create the database and role with your local PostgreSQL administration tool. Connection URI pattern (placeholders, not shared credentials):
@@ -56,13 +56,15 @@ When moving to RDS, first choose a compatible supported engine version; run migr
 
 `0001_identity_and_grants.sql` establishes stable application UUIDs, unique numeric GitHub IDs, optional unique legacy ObjectId mapping, canonical GitHub repository IDs and one approved owner per installation/repository pair. The provider ID is immutable by application contract; the SQL identity adapter must upsert by GitHub ID and never replace an existing owner UUID. The database constrains uniqueness and existing references but does not yet enforce the full grant/revocation lifecycle or authorize reads on its own.
 
-Next: verify actual PostgreSQL CI, add the intake/queue/evidence schema, implement and test SQL adapters and least-privilege runtime roles. Preserve V1 until the owner decides whether to migrate its existing history. Do not set a PostgreSQL URL in the current Mongo-specific hosted container.
+Preserve V1 until the owner decides whether to migrate existing history. Use the [SQL hosted setup](phase3-hosted-setup.md) for a fresh owner acceptance environment.
 
-`0002_webhook_and_artifact_metadata.sql` adds the signed intake records, monotonic revocation tombstones, content-addressed artifact metadata, and indexes referencing the exact PR delivery owner and pinned revisions. The generated `commit_sha` chooses the immutable base/head rather than trusting a separate caller value. The first migration passed on PostgreSQL 16 and 17 in [CI run 52994734244](https://github.com/keshav-const/ProjectX/actions/runs/52994734244). The next migration has separate real-engine upgrade/constraint tests. Runtime signature verification, revocation transactions, authorization, and all database adapters are still required before serving these tables.
+`0002_webhook_and_artifact_metadata.sql` adds the signed intake records, monotonic revocation tombstones, content-addressed artifact metadata, and indexes referencing the exact PR delivery owner and pinned revisions. The generated `commit_sha` chooses the immutable base/head rather than trusting a separate caller value. The first migration passed on PostgreSQL 16 and 17 in [CI run 52994734244](https://github.com/keshav-const/ProjectX/actions/runs/52994734244). The inbox shares the existing signature parser and stores revocations in PostgreSQL.
 
-`0003_fixture_jobs_and_events.sql` defines the existing two-fixture queue, attempts/claim-token relationship, lease metadata, verdict/evidence reference, and cursor events. A job cannot be marked completed without a known verdict and existing artifact metadata. A running job needs an active attempt/claim and lease. Real-engine probes include invalid state/foreign keys and two transactions contending for the queue with `FOR UPDATE SKIP LOCKED`. Full worker semantics and artifact byte verification still require the runtime adapters and tests. Migration 0002 passed on both engine versions in [run 52995103446](https://github.com/keshav-const/ProjectX/actions/runs/52995103446).
+`0003_fixture_jobs_and_events.sql` defines the existing two-fixture queue, attempts/claim-token relationship, lease metadata, verdict/evidence reference, and cursor events. A job cannot be marked completed without a known verdict and existing artifact metadata. A running job needs an active attempt/claim and lease. Real-engine probes include invalid state/foreign keys and two transactions contending for the queue with `FOR UPDATE SKIP LOCKED`. The SQL worker verifies artifact bytes before completion and rejects expired attempts. Migration 0002 passed on both engine versions in [run 52995103446](https://github.com/keshav-const/ProjectX/actions/runs/52995103446).
 
-**Validated foundation:** [CI run 52995520097](https://github.com/keshav-const/ProjectX/actions/runs/52995520097) on `68bc69a` passed 12/12 tests on each PostgreSQL 16 and 17, including incremental upgrades, ownership, revision and evidence constraints, and the competing SQL claim probe. Existing application and service regressions passed (37 application, 33 service passed and one gated live runsc skipped). Next milestone is actual SQL-backed identity and runtime adapters with their role/authorization/transaction tests; live hosted acceptance remains pending.
+**Validated foundation:** [CI run 52995520097](https://github.com/keshav-const/ProjectX/actions/runs/52995520097) on `68bc69a` passed 12/12 tests on each PostgreSQL 16 and 17, including incremental upgrades, ownership, revision and evidence constraints, and the competing SQL claim probe. Existing application and service regressions passed (37 application, 33 service passed and one gated live runsc skipped). The later runtime adapters are covered by the tests below. Live hosted acceptance remains pending.
+
+`0004_fixture_reviews.sql` binds the fixed fixture preview, decision and one-time redemption to the reviewed owner and digest. See [private approval procedure](phase4-planner.md#durable-review-of-fixed-fixtures).
 
 ## Fresh identity runtime
 

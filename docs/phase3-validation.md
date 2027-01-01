@@ -173,3 +173,28 @@ The owner prefers hosted acceptance due to limited local RAM and needs fresh OAu
 | [Hosted image 52750123469](https://github.com/keshav-const/ProjectX/actions/runs/52750123469), code `8917675` | **Passed actual Docker build/start on a disposable runner.** Container served production Next.js, rejected unauthenticated identity/job/GitHub ingress, accepted and deduplicated a signed synthetic issue, persisted exactly one inbox row and zero jobs, and confirmed private FastAPI is not listening on the container network interface. No worker, real OAuth or live MongoDB connection was used. |
 
 The real App source acquisition from the previous checkpoint remains green. Actual public HTTPS delivery, real OAuth consent and persisted identity/owner mapping still require the owner-controlled hosting service, Atlas URI, OAuth App and webhook configuration. No platform account, paid hosting, credentials or deployment was created by the repository integration. Production persistence migration remains a separate recommendation (ADR-057), not an implemented RDS deployment.
+
+## Fresh PostgreSQL acceptance checkpoint
+
+The earlier MongoDB setup notes describe the legacy profile. For a new owner environment use the [PostgreSQL hosted setup](phase3-hosted-setup.md). The previous real read-only GitHub App acquisition remains valid as a separate check.
+
+The production Next.js build and private FastAPI process exercised a real disposable PostgreSQL 17 database with separate restricted login users. The test authenticated a seeded encrypted session, verified the account and UUID, refused a cookie from another storage profile, blocked execution and deduplicated a signed synthetic event across the public ingress and internal inbox. A separate test recreated the API on the same database and observed the original event. These tests do not exchange an OAuth code with GitHub, prove managed TLS connectivity or receive an external delivery. The container smoke continues to check legacy profile compatibility.
+
+### Reproduce the SQL HTTP test
+
+Use an isolated, disposable PostgreSQL cluster bound only to loopback with a fresh database named projectx_test. This test creates database roles, generated test login credentials and synthetic data. Dispose of the entire cluster after running it. Never point these commands at managed development or production data.
+
+1. Install npm dependencies and Python requirements for the service and PostgreSQL.
+2. Set PROJECTX_TEST_DATABASE_URL and PROJECTX_MIGRATION_DATABASE_URL privately to the disposable test database. Use 127.0.0.1, explicit user and sslmode=disable on loopback.
+3. Run `python -m database.migrate`, `npm run build` and `node tests/e2e/postgres.mjs`. The script installs the role bootstrap itself. It expects a fresh cluster without those roles.
+4. For the broader test suite, run `python -m unittest discover -s database/tests -v` before the HTTP test. The suite drops and recreates the projectx schema. Set PROJECTX_TEST_PYTHON to the Python executable with both sets of dependencies if it is not on PATH.
+
+### Verified GitHub Actions results on 8999d58
+
+| Workflow | Observed result |
+| --- | --- |
+| [PostgreSQL 16 and 17](https://github.com/keshav-const/ProjectX/actions/runs/53141135951) | 23 database tests and three identity tests per engine. Production SQL HTTP integration passed on 17. |
+| [Authenticated Chromium](https://github.com/keshav-const/ProjectX/actions/runs/53141135917) | Existing browser workflow passed with seeded sessions. |
+| [Hosted acceptance image](https://github.com/keshav-const/ProjectX/actions/runs/53141135987) | Legacy container smoke passed. |
+| [Dedicated runsc worker](https://github.com/keshav-const/ProjectX/actions/runs/53141135930) | Synthetic isolation probes and isolated worker test passed. |
+| [Phase 4 planner](https://github.com/keshav-const/ProjectX/actions/runs/53141135929) | All 25 offline tests passed. |

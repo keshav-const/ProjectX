@@ -39,7 +39,8 @@ Phase 2 implementation is available on the feature branch. Dedicated synthetic l
 - [x] Real read-only GitHub App source acquisition with owner-provisioned credentials. [Live run 52744626190](https://github.com/keshav-const/ProjectX/actions/runs/52744626190) verified actual App/installation permissions, pinned Git objects, scope, revocation and static index/search (80 files, 360 symbols).
 - [x] Extract the OAuth identity store contract and test credential-free persistence failure/duplicate-race behavior.
 - [x] PostgreSQL-first schema foundation: versioned identity/grant, inbox/index and fixture-only job tables; disposable PostgreSQL 16/17 CI without owner credentials. Schema implementation does not indicate runtime migration. See [development guide](postgresql-development.md).
-- [ ] PostgreSQL adapters, least-privilege runtime roles, migration/cutover, and legacy-data decision. See [persistence roadmap](persistence-roadmap.md).
+- [x] PostgreSQL identity, inbox, index and fixture queue adapters, separate role bootstrap and restricted-login production HTTP test.
+- [ ] Managed database deployment, legacy-data decision and cutover. See [persistence roadmap](persistence-roadmap.md).
 - [ ] Real HTTPS GitHub webhook delivery and authenticated inbox persistence.
 - [ ] Real interactive GitHub OAuth consent, callback, persisted unique user identity in the selected database and full signed-in hosted browser acceptance. Automated seeded-session testing does not replace the real provider flow.
 - [ ] Production persistence/queues, multi-worker coordination, distributed tracing, signed artifacts, quotas, deployment and untrusted-execution security approval. SQLite is intentionally a single-host prototype.
@@ -54,7 +55,8 @@ See [service runbook](phase3-service.md), [validation evidence](phase3-validatio
 - [x] Local explicit review binding and deterministic correlation; real Git-pinned Python and TypeScript trusted fixture executions, no model-generated code.
 - [x] One evidence-guided follow-up using aggregate observations and shared attempt/token/time budget; synthetic feedback tests.
 - [ ] Actual consented LLM integration and quality/usage acceptance; no live model request yet.
-- [ ] General witness generation and independently approved isolation policy; authenticated durable approval, artifact provenance, queue/runtime integration and PostgreSQL persistence.
+- [x] One-request model check CLI and private PostgreSQL fixture review with owner decisions and single-use redemption.
+- [ ] Browser approval, durable model accounting, general witness generation, independently approved isolation, signed artifact provenance and hosted integration.
 - [ ] Compare with non-agent baseline in Milestone 5, measure false confirmations and do not claim root cause from a failing witness.
 
 See [Phase 4 planner](phase4-planner.md). The offline components are not yet exposed by the hosted API or worker, and none of the remaining Phase 2/3 acceptance gates are waived.
@@ -67,4 +69,4 @@ See [Phase 4 planner](phase4-planner.md). The offline components are not yet exp
 - Add MCP tools for querying investigation status and fetching evidence only after API auth and schemas are stable.
 - Document deployment, observability, threat model, operational runbooks and measured results; publish resume bullets only for completed, demonstrated work.
 
-The existing MongoDB-compatible owner-only hosted acceptance profile is documented in [hosted setup](phase3-hosted-setup.md). It is deliberately intake-only: a public HTTPS webhook and OAuth callback are not approval to run user code or model-driven tests.
+The owner-only PostgreSQL hosted acceptance profile is documented in [hosted setup](phase3-hosted-setup.md). It is deliberately intake-only: a public HTTPS webhook and OAuth callback are not approval to run user code or model-driven tests.

@@ -2,8 +2,13 @@
 
 ProjectX V2 adds an evidence-driven software investigation path alongside the existing reviewer. V2 includes commit-pinned Python and native TypeScript differential witnesses, bounded execution, immutable input manifests, and an evidence viewer. Experimental Docker/gVisor (runsc) execution passed dedicated synthetic isolation probes, but is not approved for arbitrary untrusted code.
 
-Phase 3 adds an internal FastAPI service, transactional single-host SQLite queue, independent trusted-fixture worker, owner-scoped evidence, SSE progress and a Next.js job dashboard. Signed public webhook ingress, durable installation revocation, narrow GitHub App source acquisition, bounded operator-run static indexing and offline retention are implemented. The authenticated production-build HTTP and Chromium integration harness passed with real Auth.js encrypted synthetic sessions; a live owner-provisioned App, actual OAuth consent/callback and public webhook deployment remain separate acceptance gates. The web API only accepts compiled-in synthetic fixtures. The AI investigation loop remains Phase 4.
+The V2 investigation service supports an opt-in PostgreSQL profile with OAuth identity persistence, signed GitHub intake, grant revocation, pinned indexes, a fixture queue and expiring worker claims. Legacy deployments retain MongoDB and SQLite. A production-build HTTP test uses seeded Auth.js sessions and restricted SQL logins. The live GitHub App source acquisition passed separately. Interactive GitHub OAuth and external webhook delivery remain pending.
 
+Phase 4 retrieves cited context from two commits, validates structured hypotheses and limits model usage. The private API records single-use review decisions for fixed synthetic fixtures. Generated tests are never executed here. Live model quality and production isolation still require validation.
+
+- [PostgreSQL runtime, grants and tests](docs/postgresql-development.md)
+- [Owner-only hosted SQL setup](docs/phase3-hosted-setup.md)
+- [Phase 4 planner, provider check and review procedure](docs/phase4-planner.md)
 - [Phase 3 service and integration runbook](docs/phase3-service.md)
 - [Phase 3 validation evidence](docs/phase3-validation.md)
 - [Owner-provisioned live GitHub App and OAuth setup](docs/phase3-live-setup.md)

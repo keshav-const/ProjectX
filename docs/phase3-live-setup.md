@@ -43,7 +43,7 @@ The owner-provisioned source check passed on [run 52744626190](https://github.co
 
 ## 3. Webhook ingress and real OAuth
 
-Deploy/locally serve Next.js with an owner-controlled HTTPS host plus existing Auth.js/MongoDB login configuration. The FastAPI internal job API and trusted-fixture worker must remain private; see [service runbook](phase3-service.md). If using a local HTTPS development tunnel, expose only the public webhook route, not the job service or arbitrary code execution. Use a different OAuth App or existing known login OAuth App with callback `https://YOUR_HOST/api/auth/callback/github` (or the exact local development origin). The read-only GitHub App is distinct from the OAuth login app.
+For fresh V2 deployments follow the [PostgreSQL acceptance setup](phase3-hosted-setup.md) on an owner-controlled HTTPS host. Existing legacy installations can retain Auth.js and MongoDB. The FastAPI internal job API and trusted-fixture worker must remain private; see [service runbook](phase3-service.md). If using a local HTTPS development tunnel, expose only the public webhook route, not the job service or arbitrary code execution. Use a different OAuth App or existing known login OAuth App with callback `https://YOUR_HOST/api/auth/callback/github` (or the exact local development origin). The read-only GitHub App is distinct from the OAuth login app.
 
 1. Sign in as the owning user. Read the application user ID from the authenticated `/api/auth/session` response; it must be the application DB user ID, not the GitHub actor ID.
 2. In the FastAPI environment set `PROJECTX_GITHUB_GRANTS` to the approved installation/repository/owner mapping shown in the runbook, with the actual IDs and user ID. Restart API to load the mapping. Do not accept arbitrary user-provided mappings.
@@ -56,7 +56,7 @@ Record the observed commit, workflow and delivery IDs, statuses and exact limita
 
 ## Security and scope
 
-The automated Chromium test seeds real encrypted Auth.js sessions with synthetic resolved IDs. It does not replace interactive GitHub OAuth consent, callback, MongoDB upsert, live App registration or public ingress verification. The live App job checks the actual GitHub API; no external endpoint or credential is fabricated. Production distributed queues, private deployment, retention/backup, rate limits, attestation and independent isolation security acceptance remain separate.
+The automated Chromium test seeds real encrypted Auth.js sessions with synthetic resolved IDs. It does not replace interactive GitHub OAuth consent, callback, actual provider identity persistence, live App registration or public ingress verification. The live App job checks the actual GitHub API; no external endpoint or credential is fabricated. Production distributed queues, private deployment, retention/backup, rate limits, attestation and independent isolation security acceptance remain separate.
 
 ### Interpreting the live check
 
