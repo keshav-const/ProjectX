@@ -4,6 +4,8 @@ on:
     branches: [projectx-v2]
     paths:
       - "database/**"
+      - "investigation_service/**"
+      - "requirements-service.txt"
       - "lib/postgresIdentityStore.ts"
       - "lib/identityPersistence.ts"
       - "tests/postgres-identity.test.mjs"
@@ -50,7 +52,7 @@ jobs:
       - name: Install isolated PostgreSQL driver
         run: |
           python3 -m venv /tmp/projectx-postgres-venv
-          /tmp/projectx-postgres-venv/bin/python -m pip install -r requirements-postgres.txt
+          /tmp/projectx-postgres-venv/bin/python -m pip install -r requirements-postgres.txt -r requirements-service.txt
       - name: Test real engine and transactional migration behavior
         env:
           # The password belongs only to this disposable, runner-local DB.

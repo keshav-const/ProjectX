@@ -1,0 +1,71 @@
+from concurrent.futures import ThreadPoolExecutor
+import hmac
+import json
+import os
+import unittest
+from database.migrate import apply_migrations, connect_database
+from investigation_service.github_intake import Grant
+from investigation_service.postgres_intake import PostgresInbox
+from investigation_service.store import Conflict
+
+
+@unittest.skipUnless(os.getenv("PROJECTX_TEST_DATABASE_URL"), "requires disposable PostgreSQL")
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        from psycopg.conninfo import conninfo_to_dict
+        self.dsn = os.environ["PROJECTX_TEST_DATABASE_URL"]
+        opts = conninfo_to_dict(self.dsn)
+        if opts.get("host") not in ("127.0.0.1","::1") or opts.get("dbname") != "projectx_test":
+            raise RuntimeError("Refusing non-test database")
+        with connect_database(self.dsn) as db:
+            db.execute("DROP SCHEMA IF EXISTS projectx CASCADE")
+        apply_migrations(self.dsn)
+        with connect_database(self.dsn) as db:
+            self.owner, self.other = [str(row[0]) for row in db.execute(
+                "INSERT INTO projectx.users(github_id) VALUES(100),(200) RETURNING id")]
+            db.execute("INSERT INTO projectx.repositories VALUES(10,'sample/repo')")
+            db.execute("INSERT INTO projectx.installation_grants VALUES(20,10,%s)", (self.owner,))
+        self.grant = Grant(20,10,"sample/repo",self.owner)
+        self.key = b"test" * 10
+        self.inbox = PostgresInbox(self.dsn,[self.grant],self.key)
+        self.payload = {"action":"opened","installation":{"id":20},
+                        "repository":{"id":10,"full_name":"sample/repo"},
+                        "issue":{"number":5,"title":"duplicate payment"}}
+
+    def send(self, delivery="d1", payload=None, event="issues"):
+        body = json.dumps(payload or self.payload).encode()
+        signature = "sha256="+hmac.digest(self.key,body,"sha256").hex()
+        return self.inbox.accept(body,signature,delivery,event)
+
+    def test_duplicate_delivery_race_and_restart(self):
+        with ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(lambda _: self.send(), range(6)))
+        self.assertEqual(sum(new for _,new in results),1)
+        self.assertFalse(self.send("another-id")[1])
+        self.assertEqual(self.inbox.list(self.other),[])
+        self.assertEqual(PostgresInbox(self.dsn,[self.grant],None).list(self.owner),[results[0][0]])
+        self.payload["issue"]["number"] += 1
+        with self.assertRaises(Conflict):
+            self.send()
+        self.send("d2")
+        with self.assertRaises(Conflict):
+            self.send("d1")
+
+    def test_revocations_and_denial(self):
+        with self.assertRaises(PermissionError):
+            self.inbox.accept(b"{}","invalid","d1","issues")
+        self.send()
+        for event, payload in [
+            ("installation_repositories",{"action":"removed","repositories_removed":[{"id":10}]}),
+            ("installation",{"action":"suspend"})]:
+            payload["installation"] = {"id":20}
+            self.assertTrue(self.send("revoked",payload,event)[1])
+            self.assertFalse(self.send("revoked",payload,event)[1])
+            self.assertEqual(self.inbox.list(self.owner),[])
+            with self.assertRaises(PermissionError):
+                self.send()
+
+    def test_database_and_configuration_must_agree(self):
+        self.inbox = PostgresInbox(self.dsn,[Grant(20,10,"sample/repo",self.other)],self.key)
+        with self.assertRaises(PermissionError):
+            self.send()

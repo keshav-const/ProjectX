@@ -69,3 +69,7 @@ Next: verify actual PostgreSQL CI, add the intake/queue/evidence schema, impleme
 For the owner-only acceptance process select `PROJECTX_PERSISTENCE=postgres`, `PROJECTX_HOSTED_ACCEPTANCE=1` and provide the private `PROJECTX_IDENTITY_DATABASE_URL`. Use a direct or session connection with `?sslmode=verify-full` and trusted server CA. Only loopback development permits disable. The Node adapter accepts only sslmode in the query. Rotate AUTH_SECRET at cutover and sign in again. Existing reviewer history stays on the legacy profile. No automatic backfill or database fallback occurs.
 
 After migrating a disposable loopback projectx_test database, set PROJECTX_TEST_DATABASE_URL to that test URI and run `node --test tests/postgres-identity.test.mjs`. The real test writes generated profiles. It runs alongside the PostgreSQL matrix.
+
+## Signed inbox
+
+The configured grant and SQL grant must agree on installation, repository, owner UUID and repository name. The service stores bounded event metadata and a body digest. A signed removal, suspension or deletion persists even across restarts. Replaying a prior event cannot restore access. Run `python -m unittest database.tests.test_runtime -v` only against the disposable test database described above. These tests recreate the projectx schema.

@@ -86,6 +86,9 @@ class Inbox:
         targets=[repo for repo in set(targets) if approved and (repo==0 or repo in approved)]
         if not targets:
             return None,False
+        return self._save_revocations(installation,targets,action)
+
+    def _save_revocations(self,installation,targets,action):
         with self.store.transaction() as db:
             changed=0
             for repo in targets:
@@ -123,7 +126,13 @@ class Inbox:
                 if not SHA.fullmatch(base) or not SHA.fullmatch(head): raise ValueError()
         except (KeyError,TypeError,AttributeError,ValueError) as exc:
             raise ValueError("Unsupported or malformed event payload") from exc
+        if number > 2**63-1 or "\x00" in title:
+            raise ValueError("Invalid item")
         digest=hashlib.sha256(body).hexdigest()
+        return self._persist(grant,delivery,digest,event,number,action,title[:200],base,head)
+
+    def _persist(self,grant,delivery,digest,event,number,action,title,base,head):
+        installation=grant.installation_id
         with self.store.transaction() as db:
             if self._revoked(db,installation,grant.repository_id):
                 raise PermissionError("Repository installation revoked")
