@@ -860,3 +860,7 @@ Leave px_web and px_intake NOLOGIN until the owner can store separate passwords 
 ## ADR-082 — One owner push for development provisioning
 
 Restrict the write operation to the first run of the exact owner push following 29a941c on projectx-v2, using the existing protected environment. A failed read-only preflight stops before a write session. Recheck TLS and principal on that session. After commit, reconnect read-only to verify durable state. A post-commit failure requires inspection, never automatic retries. No live fixture writes, login passwords or recurring administrator jobs.
+
+## ADR-083 — Retire the provisioning step after durable verification
+
+[Run 53282976391](https://github.com/keshav-const/ProjectX/actions/runs/53282976391) committed four migrations on PostgreSQL 17 and verified the ledger and role boundaries on a fresh connection. Replace the one-time write step with a single owner-triggered read-only verification. Keeping an ongoing administrator CI job increases exposure. Remove the environment secret after verification. The operator guide documents activation, separate passwords and suspension. OAuth and webhook delivery still need application-level acceptance.

@@ -2,7 +2,7 @@
 
 ## Decision and boundaries
 
-The owner approved PostgreSQL as the V2 target, with Supabase for shared development and RDS PostgreSQL as a possible later production deployment. Native local PostgreSQL and disposable CI PostgreSQL are equivalent engine targets for our standard SQL. The opt-in SQL runtime is tested on disposable PostgreSQL. No external database has been provisioned. Legacy MongoDB and SQLite remain the defaults. No hosted execution is authorized.
+The owner approved PostgreSQL as the V2 target, with Supabase for shared development and RDS PostgreSQL as a possible later production deployment. Native local PostgreSQL and disposable CI PostgreSQL are equivalent engine targets for our standard SQL. The opt-in SQL runtime is tested on disposable PostgreSQL. The shared Supabase development database is provisioned. Legacy MongoDB and SQLite remain the defaults. No hosted execution is authorized.
 
 - Use PostgreSQL 16 or newer, starting with a 16/17 CI matrix. Verify the managed instance's actual major version before connecting.
 - Keep ProjectX tables in the private, explicitly qualified `projectx` schema. No Supabase Auth, PostgREST, public API schema, custom extensions, RDS-specific SQL, hosted-only triggers or proprietary database SDKs. Auth.js remains the identity provider integration.
@@ -46,7 +46,7 @@ The migration runner applies ordered UTF-8 SQL files with the SHA-256 of the exa
 
 ## Supabase and then RDS
 
-No need to provide credentials until SQL adapters and the hosted configuration are validated. When we are ready, create one dedicated development project in Supabase. Use standard database credentials, not the Supabase service-role or anon API key. For long-running services prefer a direct connection where IPv6 is supported, or Supabase's session pooler for IPv4-only hosts. For migrations, use direct or session-preserving connectivity, not transaction pooling; the latter restricts session features and prepared statements. Use TLS certificate verification (`sslmode=verify-full`, trusted CA file/system configuration) for remote migration URLs. Never paste credentials into chat or commit them. Do not expose the private schema through the Supabase API. Review provider-specific default grants and create separate least-privilege role(s) before runtime access.
+For any additional environment, create a dedicated development project. Use standard database credentials, not the Supabase service-role or anon API key. For long-running services prefer a direct connection where IPv6 is supported, or Supabase's session pooler for IPv4-only hosts. For migrations, use direct or session-preserving connectivity, not transaction pooling; the latter restricts session features and prepared statements. Use TLS certificate verification (`sslmode=verify-full`, trusted CA file/system configuration) for remote migration URLs. Never paste credentials into chat or commit them. Do not expose the private schema through the Supabase API. Review provider-specific default grants and create separate least-privilege role(s) before runtime access.
 
 See [Supabase connection modes](https://supabase.com/docs/guides/database/connecting-to-postgres), [pooling](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits), and [RDS PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html).
 
@@ -97,3 +97,22 @@ On a fresh dedicated development project, apply migrations first. As the databas
 | Private trusted worker | projectx_worker | PROJECTX_WORKER_DATABASE_URL |
 
 Do not give hosted intake the private API role. Do not reuse a migration login, grant role administration, or expose the projectx schema through a public data API. Database permissions separate processes. Owner isolation within each service remains enforced in application queries. Use trusted direct or session connections. Keep the migration URL outside both application processes.
+
+## Shared development state on 2027-01-02
+
+[Provisioning evidence](https://github.com/keshav-const/ProjectX/actions/runs/53282976391) confirms verified session pooler TLS on 5432, PostgreSQL 17, four committed checksummed migrations, 14 application tables plus the ledger, five permission groups and two inactive service accounts. A fresh connection checked the result. Skip initial migration and runtime_roles.sql on this project. Never use the disposable test URL variable here.
+
+The supabase-dev environment secret PROJECTX_DATABASE_ADMIN_URL was for setup only. Remove it after verification. Rotate any exposed administrator password. The workflow's final push performs a read-only check once. To repeat before activation from a trusted operator shell, supply the admin URL privately, install requirements-postgres.txt and run `PROJECTX_DEV_OPERATION=verify python -m database.supabase_dev`. After enabling logins omit the operation for a read-only history probe. The initial grant check intentionally requires disabled accounts. Do not rerun bootstrap for upgrades.
+
+### Activate only when the hosting environment is ready
+
+Using a trusted interactive psql admin session over verified TLS, run each command separately. The password prompts avoid storing passwords in SQL history. Generate different random passwords and keep them in a password manager.
+
+```text
+\password px_web
+\password px_intake
+ALTER ROLE px_web LOGIN;
+ALTER ROLE px_intake LOGIN;
+```
+
+Use the Supabase Session pooler URI template from Connect for each account. Replace only the username prefix postgres before the project reference with px_web for PROJECTX_IDENTITY_DATABASE_URL or px_intake for PROJECTX_INTAKE_DATABASE_URL. Use the corresponding percent-encoded password, retain the project suffix, port 5432 and /postgres, and append ?sslmode=verify-full. Store both privately in the hosting dashboard. Follow [hosted acceptance](phase3-hosted-setup.md) for OAuth and webhooks. To suspend future logins, use ALTER ROLE with NOLOGIN for each account and drain existing sessions.

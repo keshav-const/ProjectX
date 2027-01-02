@@ -15,8 +15,8 @@ jobs:
       github.actor == 'keshav-const' &&
       github.triggering_actor == 'keshav-const' &&
       github.run_attempt == 1 &&
-      github.event.before == '29a941c274e84369cce741feb9876156e63b0e88' &&
-      github.event.head_commit.message == 'ci: provision verified Supabase development schema and roles'
+      github.event.before == 'bf6fba0d3c4b54dba7341fb6332febff26d9d3d0' &&
+      github.event.head_commit.message == 'ci: verify provisioned Supabase development state'
     runs-on: ubuntu-24.04
     environment: supabase-dev
     timeout-minutes: 5
@@ -32,8 +32,8 @@ jobs:
           python3 -m venv /tmp/px-dev
           /tmp/px-dev/bin/pip install --only-binary=:all: -r requirements-postgres.txt
           /tmp/px-dev/bin/python -m unittest database.tests.test_supabase_dev -q
-      - name: Check TLS, provision fresh database and verify committed permissions
+      - name: Verify committed development schema and grants read-only
         env:
-          PROJECTX_DEV_OPERATION: bootstrap
+          PROJECTX_DEV_OPERATION: verify
           PROJECTX_DATABASE_ADMIN_URL: ${{ secrets.PROJECTX_DATABASE_ADMIN_URL }}
         run: /tmp/px-dev/bin/python -m database.supabase_dev
