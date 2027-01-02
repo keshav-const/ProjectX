@@ -14,7 +14,7 @@ jobs:
       github.ref == 'refs/heads/projectx-v2' &&
       github.actor == 'keshav-const' &&
       github.triggering_actor == 'keshav-const' &&
-      github.event.head_commit.message == 'fix: verify Supabase pooler with pinned public root'
+      github.event.head_commit.message == 'fix: inspect live TLS through psycopg PGconn'
     runs-on: ubuntu-24.04
     environment: supabase-dev
     timeout-minutes: 5

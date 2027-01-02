@@ -45,3 +45,8 @@ class TargetTests(unittest.TestCase):
             self.assertEqual(dev.main(),1)
         self.assertNotIn("fake",stream.getvalue())
         self.assertNotIn("pool.invalid",stream.getvalue())
+
+    @unittest.skipUnless(os.getenv("PROJECTX_TEST_DATABASE_URL"), "requires disposable PostgreSQL")
+    def test_plain_local_connection_refused(self):
+        with self.assertRaisesRegex(dev.Refused, "tls_required"):
+            dev.preflight(os.environ["PROJECTX_TEST_DATABASE_URL"])

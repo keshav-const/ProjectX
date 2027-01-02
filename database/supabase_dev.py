@@ -56,7 +56,7 @@ def preflight(dsn):
         db.execute("SET TRANSACTION READ ONLY")
         db.execute("SET LOCAL search_path = pg_catalog")
         db.execute("SET LOCAL statement_timeout = '10s'")
-        if not db.info.ssl_in_use:
+        if not db.pgconn.ssl_in_use:
             raise Refused("tls_required")
         if db.info.server_version < 160000:
             raise Refused("postgres_16_or_later_required")

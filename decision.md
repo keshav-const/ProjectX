@@ -846,3 +846,7 @@ A general push trigger would repeatedly access administrator credentials. Runnin
 ## ADR-079 — Scope a verified public Supabase CA to the pooler
 
 The [initial probe](https://github.com/keshav-const/ProjectX/actions/runs/53282396977) stopped at certificate verification with the runner's system CA set. [Supabase TLS guidance](https://supabase.com/docs/guides/platform/ssl-enforcement) identifies the [public 2021 root](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt). The checked-in public certificate contains no private key. Pin its file checksum, verify its self-signature and retain verify-full. The DER SHA-256 fingerprint is 807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa. Review replacement before expiry on 2031-04-26. A downgrade to encrypted-only connections would lose endpoint authentication. The negative test rejects root replacement.
+
+## ADR-080 — Inspect the negotiated client connection
+
+The second probe failed after the certificate fix. The pinned driver exposes ssl_in_use on pgconn. The higher-level ConnectionInfo lacks that attribute. Querying server-side pg_stat_ssl would describe the pooler's upstream connection. Check the actual client socket and test refusal on a real disposable plaintext session. No change to verify-full.
