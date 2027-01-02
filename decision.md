@@ -836,3 +836,9 @@ PostgreSQL 17 passed 23 database tests, including restart, competing decisions, 
 ### Validation record for ADR-070 through ADR-077
 
 All five [workflows on 8999d58](docs/phase3-validation.md#verified-github-actions-results-on-8999d58) passed. The two database versions each ran 23 Python database tests and three Node identity tests. PostgreSQL 17 also ran the production HTTP test with restricted logins. Local suites passed 40 Node tests plus the separately enabled database sign-in test, 56 investigator tests, 33 service tests, 25 planner tests and 23 database tests. Twelve local isolation tests required the dedicated runner and passed there. No managed account was provisioned, no legacy data changed and no live OAuth, webhook or billable model request was sent. The hosted SQL profile is ready for owner configuration. The existing reviewer and default persistence backend remain unchanged.
+
+## ADR-078 — Check the development session pooler before provisioning
+
+The owner configured the supabase-dev environment for projectx-v2. The branch-only workflow requires the owner, exact branch, exact check commit message and a workflow file change. Manual dispatch registration would require a default-branch change. Only the final probe step receives PROJECTX_DATABASE_ADMIN_URL. It validates the approved username and endpoint fingerprint, forces certificate and hostname verification, opens a read-only transaction and checks server version, role administration and migration history. The fingerprint excludes credentials and identifies the intended pooler route. The endpoint itself is shared. Errors expose fixed categories only.
+
+A general push trigger would repeatedly access administrator credentials. Running the disposable test suite on a hosted database could destroy data. The hosted check runs only read-only queries. Offline tests cover encoding, target confusion, TLS downgrade and redaction. The check grants no runtime access.

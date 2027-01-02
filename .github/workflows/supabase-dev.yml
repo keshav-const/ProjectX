@@ -1,0 +1,35 @@
+name: Supabase development checks
+on:
+  push:
+    branches: [projectx-v2]
+    paths: [".github/workflows/supabase-dev.yml"]
+permissions: {}
+concurrency:
+  group: projectx-supabase-dev
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'keshav-const/ProjectX' &&
+      github.ref == 'refs/heads/projectx-v2' &&
+      github.actor == 'keshav-const' &&
+      github.triggering_actor == 'keshav-const' &&
+      github.event.head_commit.message == 'ci: verify Supabase development connection read-only'
+    runs-on: ubuntu-24.04
+    environment: supabase-dev
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public revision and install pinned driver
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 --no-tags https://github.com/keshav-const/ProjectX.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m venv /tmp/px-dev
+          /tmp/px-dev/bin/pip install --only-binary=:all: -r requirements-postgres.txt
+          /tmp/px-dev/bin/python -m unittest database.tests.test_supabase_dev -q
+      - name: Check verified TLS and migration history in a read-only transaction
+        env:
+          PROJECTX_DATABASE_ADMIN_URL: ${{ secrets.PROJECTX_DATABASE_ADMIN_URL }}
+        run: /tmp/px-dev/bin/python -m database.supabase_dev
