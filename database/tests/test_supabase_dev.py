@@ -25,6 +25,11 @@ class TargetTests(unittest.TestCase):
             self.assertEqual(cfg["sslmode"],"verify-full")
             self.assertEqual(cfg["host"],"pool.invalid")
 
+    def test_changed_root_is_rejected(self):
+        with patch("pathlib.Path.read_bytes",return_value=b"other root"):
+            with self.assertRaises(dev.Refused):
+                dev.target_dsn(self.uri)
+
     def test_refuse_bad_target_or_options(self):
         for uri in ("",self.uri.replace("example","other"),self.uri.replace("5432","6543"),
                     self.uri.replace("pool.invalid","other.invalid"),self.uri+"?sslmode=disable",

@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import sys
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from psycopg.conninfo import make_conninfo
@@ -15,6 +16,13 @@ TARGET = "b4595b9560d90c473ca40d2495f92d43510a57b4e50d049a5da3d29a7cffd611"
 
 class Refused(Exception):
     pass
+
+
+def verified_root():
+    root = Path(__file__).with_name("supabase-root-2021.crt")
+    if hashlib.sha256(root.read_bytes()).hexdigest() != "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7":
+        raise Refused("unexpected_ca_bundle")
+    return str(root)
 
 
 def target_dsn(raw):
@@ -37,7 +45,7 @@ def target_dsn(raw):
             raise Refused("invalid_password_encoding")
         return make_conninfo(host=url.hostname, port=5432, user=url.username, password=password,
                              dbname="postgres", sslmode="verify-full",
-                             sslrootcert="/etc/ssl/certs/ca-certificates.crt",
+                             sslrootcert=verified_root(),
                              gssencmode="disable", application_name="projectx-dev-bootstrap")
     except ValueError:
         raise Refused("invalid_database_uri") from None
