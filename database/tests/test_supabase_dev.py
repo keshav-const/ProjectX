@@ -50,3 +50,10 @@ class TargetTests(unittest.TestCase):
     def test_plain_local_connection_refused(self):
         with self.assertRaisesRegex(dev.Refused, "tls_required"):
             dev.preflight(os.environ["PROJECTX_TEST_DATABASE_URL"])
+
+    def test_failed_preflight_never_opens_write_connection(self):
+        with patch.object(dev, "preflight", side_effect=dev.Refused("blocked")), \
+                patch.object(dev, "connect_database") as connect:
+            with self.assertRaises(dev.Refused):
+                dev.provision("unused")
+            connect.assert_not_called()

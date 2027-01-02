@@ -51,7 +51,7 @@ def target_dsn(raw):
         raise Refused("invalid_database_uri") from None
 
 
-def preflight(dsn):
+def preflight(dsn, *, check_roles=False):
     with connect_database(dsn) as db:
         db.execute("SET TRANSACTION READ ONLY")
         db.execute("SET LOCAL search_path = pg_catalog")
@@ -73,14 +73,34 @@ def preflight(dsn):
         applied = db.execute("""SELECT version,name,checksum FROM projectx.schema_migrations
                                 ORDER BY version""").fetchall() if ledger else []
         pending = pending_migrations(load_migrations(), applied)
+        if check_roles:
+            from .bootstrap_dev import verify
+            verify(db)
+            print("Role verification passed in a new read-only session.")
         print("Verified TLS, expected development endpoint and read-only SQL probe.")
         print(f"PostgreSQL major={db.info.server_version // 10000} applied={len(applied)} pending={len(pending)}")
+
+
+def provision(dsn):
+    from .bootstrap_dev import bootstrap
+    preflight(dsn)
+    with connect_database(dsn) as db, db.transaction():
+        if not db.pgconn.ssl_in_use or not db.execute(
+            "SELECT current_user='postgres' AND current_database()='postgres'"
+        ).fetchone()[0]:
+            raise Refused("unexpected_write_session")
+        versions = bootstrap(db)
+    print(f"Bootstrap committed migrations={len(versions)} groups=5 disabled_services=2")
+    preflight(dsn, check_roles=True)
 
 
 def main():
     try:
         dsn = target_dsn(os.environ.pop("PROJECTX_DATABASE_ADMIN_URL", ""))
-        preflight(dsn)
+        if os.environ.get("PROJECTX_DEV_OPERATION") == "bootstrap":
+            provision(dsn)
+        else:
+            preflight(dsn, check_roles=os.environ.get("PROJECTX_DEV_OPERATION") == "verify")
     except Refused as error:
         print("Preflight refused", error.args[0])
         return 1

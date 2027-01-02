@@ -856,3 +856,7 @@ The second probe failed after the certificate fix. The pinned driver exposes ssl
 [Read-only probe](https://github.com/keshav-const/ProjectX/actions/runs/53282746470) verified PostgreSQL 17 with four pending migrations. A separate grants command could strand a migrated database after a role collision. Reuse the migration transaction and advisory lock, require a new schema, and let PostgreSQL reject existing role names. Verify the ledger, table count, group privileges and service boundaries before commit. This deliberately rejects a second bootstrap. Routine upgrades continue using the idempotent migrator.
 
 Leave px_web and px_intake NOLOGIN until the owner can store separate passwords directly at the host. CI-generated passwords would need a second secure delivery channel. The disposable regression test simulates a collision on the final role, checks rollback, verifies successful grants, refuses replay and catches an extra users grant.
+
+## ADR-082 — One owner push for development provisioning
+
+Restrict the write operation to the first run of the exact owner push following 29a941c on projectx-v2, using the existing protected environment. A failed read-only preflight stops before a write session. Recheck TLS and principal on that session. After commit, reconnect read-only to verify durable state. A post-commit failure requires inspection, never automatic retries. No live fixture writes, login passwords or recurring administrator jobs.
