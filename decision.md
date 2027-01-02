@@ -864,3 +864,7 @@ Restrict the write operation to the first run of the exact owner push following 
 ## ADR-083 — Retire the provisioning step after durable verification
 
 [Run 53282976391](https://github.com/keshav-const/ProjectX/actions/runs/53282976391) committed four migrations on PostgreSQL 17 and verified the ledger and role boundaries on a fresh connection. Replace the one-time write step with a single owner-triggered read-only verification. Keeping an ongoing administrator CI job increases exposure. Remove the environment secret after verification. The operator guide documents activation, separate passwords and suspension. OAuth and webhook delivery still need application-level acceptance.
+
+## ADR-084 — Keep the Supabase pooler CA scoped to SQL
+
+The initial preflight showed that system trust alone could fail. Bundle the same public CA in Docker. For Supabase poolers only, supply it to the Node PostgreSQL socket and the intake process via libpq. Process-wide Node trust would affect GitHub API and OAuth HTTPS. Require matching project suffixes, px_web and px_intake on port 5432 in this hosted profile. Non-pooler databases retain their existing trust settings. Synthetic configuration tests cover wrong role, project, port, hostname suffix and secret separation. Real service login still depends on account activation.

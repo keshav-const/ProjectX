@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Pool, type PoolConfig } from "pg";
 import type { IdentityStore } from "./identityStore";
 
@@ -11,10 +12,12 @@ export function identityConfig(input: string): PoolConfig {
         !/^\/[a-zA-Z0-9_-]+$/.test(url.pathname) || url.hash || /[,/%]/.test(host) ||
         url.searchParams.size !== 1 || !(mode === "verify-full" || (local && mode === "disable")))
       throw new Error();
+    const ca = host.toLowerCase().endsWith(".pooler.supabase.com")
+      ? readFileSync("database/supabase-root-2021.crt", "utf8") : undefined;
     return {
       host, database: url.pathname.slice(1), user: decodeURIComponent(url.username),
       password: decodeURIComponent(url.password), port: Number(url.port || 5432),
-      ssl: mode === "verify-full" ? { rejectUnauthorized: true } : false,
+      ssl: mode === "verify-full" ? { rejectUnauthorized: true, ...(ca ? { ca } : {}) } : false,
       max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000, idleTimeoutMillis: 10000,
     };
   } catch { throw new Error("Invalid PostgreSQL identity configuration"); }

@@ -62,3 +62,20 @@ test("SQL acceptance separates database credentials and requires TLS and exact U
     {PROJECTX_IDENTITY_DATABASE_URL:sql.PROJECTX_IDENTITY_DATABASE_URL.replace("db.invalid","other.invalid")},
   ])assert.throws(()=>hostedEnvironments({...sql,...patch}),/Invalid or missing setting/);
 });
+
+test("Supabase accepts distinct service accounts on one session pooler project",()=>{
+  const uri=user=>"postgresql://"+user+".example:"+user+"pass@aws-1-example.pooler.supabase.com:5432/postgres?sslmode=verify-full";
+  const sql={...valid,MONGO_URI:undefined,PROJECTX_PERSISTENCE:"postgres",
+    PROJECTX_IDENTITY_DATABASE_URL:uri("px_web"),PROJECTX_INTAKE_DATABASE_URL:uri("px_intake"),
+    PROJECTX_DATABASE_ADMIN_URL:"never-forward"};
+  const {web,intake}=hostedEnvironments(sql);
+  assert.equal(intake.PGSSLROOTCERT,"/app/database/supabase-root-2021.crt");
+  for(const child of [web,intake]){
+    assert.equal(child.NODE_EXTRA_CA_CERTS,undefined);
+    assert.equal(child.PROJECTX_DATABASE_ADMIN_URL,undefined);
+  }
+  assert.throws(()=>hostedEnvironments({...sql,PROJECTX_IDENTITY_DATABASE_URL:uri("postgres")}));
+  assert.throws(()=>hostedEnvironments({...sql,PROJECTX_INTAKE_DATABASE_URL:uri("px_intake").replace(".example:",".other:")}));
+  assert.throws(()=>hostedEnvironments({...sql,PROJECTX_IDENTITY_DATABASE_URL:uri("px_web").replace("5432","6543"),
+    PROJECTX_INTAKE_DATABASE_URL:uri("px_intake").replace("5432","6543")}));
+});

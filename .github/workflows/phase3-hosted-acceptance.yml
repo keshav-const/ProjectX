@@ -16,6 +16,7 @@ on:
       - "requirements-service.txt"
       - "requirements-postgres.txt"
       - "database/migrate.py"
+      - "database/supabase-root-2021.crt"
       - "package*.json"
 permissions: {}
 concurrency:

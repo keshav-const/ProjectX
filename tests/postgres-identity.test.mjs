@@ -34,3 +34,11 @@ test("concurrent first logins share one persisted UUID", {skip:!url}, async () =
     assert.equal(await store.verify(owners[0],8675310),false);
   } finally { await pool.end(); }
 });
+
+test("only pooler database sockets receive the public Supabase root",()=>{
+  const url="postgresql://px_web.example:fake@db.pooler.supabase.com:5432/postgres?sslmode=verify-full";
+  const tls=identityConfig(url).ssl;
+  assert.equal(tls.rejectUnauthorized,true);
+  assert.match(tls.ca,/BEGIN CERTIFICATE/);
+  assert.equal(identityConfig(url.replace(".com:",".com.invalid:")).ssl.ca,undefined);
+});

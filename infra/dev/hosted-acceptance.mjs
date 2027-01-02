@@ -51,7 +51,12 @@ export function hostedEnvironments(env) {
        decodeURIComponent(login.password)===decodeURIComponent(intake.password)) invalid("distinct SQL logins on same database");
     webDB.PROJECTX_IDENTITY_DATABASE_URL=login.href;
     intakeDB.PROJECTX_INTAKE_DATABASE_URL=intake.href;
-    intakeDB.PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt";
+    if(login.hostname.toLowerCase().endsWith(".pooler.supabase.com")){
+      if(login.port!=="5432" || !/^px_web\.[a-z0-9]+$/.test(login.username) ||
+         intake.username!=="px_intake."+login.username.split(".")[1])
+        invalid("Supabase session pooler service accounts");
+      intakeDB.PGSSLROOTCERT="/app/database/supabase-root-2021.crt";
+    } else intakeDB.PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt";
   } else {
     if(env.PROJECTX_IDENTITY_DATABASE_URL || env.PROJECTX_INTAKE_DATABASE_URL) invalid("PROJECTX_PERSISTENCE");
     const mongo=required(env,"MONGO_URI");

@@ -17,6 +17,8 @@ References: [Render web services](https://render.com/docs/web-services), [persis
 
 ## 2. Development PostgreSQL database
 
+The shared Supabase database is already migrated. [Activate the two service accounts privately](postgresql-development.md#activate-only-when-the-hosting-environment-is-ready). The image includes the verified Supabase root for the Session pooler. Use px_web and px_intake with the same project suffix and explicit port 5432.
+
 Use an isolated Supabase development project or compatible PostgreSQL 16+ database. Follow the [migration and runtime role instructions](postgresql-development.md#restricted-runtime-identities). Supply two distinct login users with distinct passwords on the same host, port and database, one inheriting projectx_identity and one inheriting projectx_intake. Use direct or session connections with a certificate chain trusted by the image. Both URLs must end in `?sslmode=verify-full`. Percent-encode credentials. If the CA is private, install its trusted root in both runtimes before deployment. Keep certificate verification enabled. The container does not run migrations. No worker, indexer, AI secret, migration or MongoDB credential belongs in this profile.
 
 ## 3. Separate GitHub OAuth login app
