@@ -850,3 +850,9 @@ The [initial probe](https://github.com/keshav-const/ProjectX/actions/runs/532823
 ## ADR-080 — Inspect the negotiated client connection
 
 The second probe failed after the certificate fix. The pinned driver exposes ssl_in_use on pgconn. The higher-level ConnectionInfo lacks that attribute. Querying server-side pg_stat_ssl would describe the pooler's upstream connection. Check the actual client socket and test refusal on a real disposable plaintext session. No change to verify-full.
+
+## ADR-081 — Provision the fresh development schema and grants atomically
+
+[Read-only probe](https://github.com/keshav-const/ProjectX/actions/runs/53282746470) verified PostgreSQL 17 with four pending migrations. A separate grants command could strand a migrated database after a role collision. Reuse the migration transaction and advisory lock, require a new schema, and let PostgreSQL reject existing role names. Verify the ledger, table count, group privileges and service boundaries before commit. This deliberately rejects a second bootstrap. Routine upgrades continue using the idempotent migrator.
+
+Leave px_web and px_intake NOLOGIN until the owner can store separate passwords directly at the host. CI-generated passwords would need a second secure delivery channel. The disposable regression test simulates a collision on the final role, checks rollback, verifies successful grants, refuses replay and catches an extra users grant.

@@ -89,37 +89,42 @@ def apply_migrations(dsn: str, directory: Path = MIGRATIONS) -> list[int]:
     migrations = load_migrations(directory)
     with connect_database(dsn) as conn:
         with conn.transaction():
-            # All schema work, including the ledger, is serialized and atomic.
-            # Schema-qualified SQL excludes unexpected objects in search_path.
-            conn.execute("SET LOCAL search_path = pg_catalog")
-            conn.execute("SET LOCAL lock_timeout = '10s'")
-            conn.execute("SET LOCAL statement_timeout = '60s'")
-            if conn.info.server_version < 160000:
-                raise MigrationError("PostgreSQL 16 or newer is required")
-            conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
-            conn.execute("CREATE SCHEMA IF NOT EXISTS projectx")
-            conn.execute("REVOKE ALL ON SCHEMA projectx FROM PUBLIC")
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS projectx.schema_migrations (
-                  version integer PRIMARY KEY CHECK (version > 0),
-                  name text NOT NULL UNIQUE,
-                  checksum text NOT NULL CHECK (checksum ~ '^[a-f0-9]{64}$'),
-                  applied_at timestamptz NOT NULL DEFAULT now()
-                )
-            """)
-            conn.execute("REVOKE ALL ON projectx.schema_migrations FROM PUBLIC")
-            applied = conn.execute(
-                "SELECT version, name, checksum FROM projectx.schema_migrations ORDER BY version"
-            ).fetchall()
-            pending = pending_migrations(migrations, applied)
-            for migration in pending:
-                # Repository-controlled SQL, never user-provided SQL. Migrations
-                # must not contain transaction control or nontransactional DDL.
-                conn.execute(migration.sql, prepare=False)
-                conn.execute(
-                    "INSERT INTO projectx.schema_migrations(version,name,checksum) VALUES (%s,%s,%s)",
-                    migration.record,
-                )
+            return apply_in_transaction(conn, migrations)
+
+
+def apply_in_transaction(conn, migrations: list[Migration], *, fresh=False) -> list[int]:
+    """Caller owns the transaction, including any following permission checks."""
+    # All schema work, including the ledger, is serialized and atomic.
+    # Schema-qualified SQL excludes unexpected objects in search_path.
+    conn.execute("SET LOCAL search_path = pg_catalog")
+    conn.execute("SET LOCAL lock_timeout = '10s'")
+    conn.execute("SET LOCAL statement_timeout = '60s'")
+    if conn.info.server_version < 160000:
+        raise MigrationError("PostgreSQL 16 or newer is required")
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
+    conn.execute("CREATE SCHEMA projectx" if fresh else "CREATE SCHEMA IF NOT EXISTS projectx")
+    conn.execute("REVOKE ALL ON SCHEMA projectx FROM PUBLIC")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS projectx.schema_migrations (
+          version integer PRIMARY KEY CHECK (version > 0),
+          name text NOT NULL UNIQUE,
+          checksum text NOT NULL CHECK (checksum ~ '^[a-f0-9]{64}$'),
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+    """)
+    conn.execute("REVOKE ALL ON projectx.schema_migrations FROM PUBLIC")
+    applied = conn.execute(
+        "SELECT version, name, checksum FROM projectx.schema_migrations ORDER BY version"
+    ).fetchall()
+    pending = pending_migrations(migrations, applied)
+    for migration in pending:
+        # Repository-controlled SQL, never user-provided SQL. Migrations
+        # must not contain transaction control or nontransactional DDL.
+        conn.execute(migration.sql, prepare=False)
+        conn.execute(
+            "INSERT INTO projectx.schema_migrations(version,name,checksum) VALUES (%s,%s,%s)",
+            migration.record,
+        )
     return [migration.version for migration in pending]
 
 

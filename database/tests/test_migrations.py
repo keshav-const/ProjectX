@@ -124,3 +124,30 @@ class PostgresMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BootstrapTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("PROJECTX_TEST_DATABASE_URL"), "requires disposable PostgreSQL")
+    def test_bootstrap_collision_rollback_and_permissions(self):
+        from psycopg import errors
+        from database.bootstrap_dev import bootstrap, verify
+        from psycopg.conninfo import conninfo_to_dict
+        dsn = os.environ["PROJECTX_TEST_DATABASE_URL"]
+        options = conninfo_to_dict(dsn)
+        self.assertIn(options["host"], ("127.0.0.1", "::1"))
+        self.assertEqual(options["dbname"], "projectx_test")
+        with connect_database(dsn) as db, db.transaction(force_rollback=True):
+            db.execute("DROP SCHEMA IF EXISTS projectx CASCADE")
+            with db.transaction(force_rollback=True):
+                db.execute("CREATE ROLE px_intake NOLOGIN")
+                with self.assertRaises(errors.DuplicateObject), db.transaction():
+                    bootstrap(db)
+                self.assertEqual(db.execute(
+                    "SELECT to_regnamespace('projectx'),to_regrole('px_web')"
+                ).fetchone(), (None, None))
+            self.assertEqual(bootstrap(db), [1, 2, 3, 4])
+            with self.assertRaises(errors.DuplicateSchema), db.transaction():
+                bootstrap(db)
+            verify(db)
+            db.execute("GRANT SELECT ON projectx.users TO px_intake")
+            with self.assertRaises(MigrationError):
+                verify(db)
